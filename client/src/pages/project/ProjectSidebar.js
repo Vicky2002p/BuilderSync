@@ -46,7 +46,6 @@ const ProjectSidebar = () => {
 
       // Set profile image if available
       if (user.image) {
-        console.log("Found profile image:", user.image); // Debug log
         setProfileImage(user.image);
       } else {
         console.log("No profile image found in user object"); // Debug log
@@ -65,7 +64,6 @@ const ProjectSidebar = () => {
         if (company) {
           setCompanyName(company.name || "builderSync");
           setCompanyImage(company.image || null);
-          console.log("Company data loaded:", company.name, company.image);
         }
       } catch (err) {
         console.error("Failed to fetch company:", err);

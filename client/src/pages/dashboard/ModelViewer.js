@@ -1,675 +1,600 @@
-import { useRef, useEffect, useState } from "react";
+import { useRef, useEffect, useState, useMemo } from "react";
 import { Canvas, useThree, useFrame } from "@react-three/fiber";
-import { OrbitControls, useGLTF, Cloud, Stars } from "@react-three/drei";
+import { OrbitControls, Billboard, useGLTF, Cloud } from "@react-three/drei";
 import * as THREE from "three";
 
-// Enhanced Weather Effects Component
-const WeatherEffect = ({ condition, modelSize, isDay = true }) => {
-  const { scene } = useThree();
-  const effectRef = useRef();
-  const particleCountRef = useRef(0);
-  const scaleRef = useRef(0);
-  const sunRef = useRef();
-  const moonRef = useRef();
-  const cloudsRef = useRef([]);
-  
-  // Clean up previous effects
+// SUN/MOON GLOW HELPERS
+function makeSunTexture(size = 512) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext("2d");
+
+  // Clip to a circular shape
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
+  ctx.clip();
+
+  // Base circle with gradient
+  const g = ctx.createRadialGradient(
+    size / 2,
+    size / 2,
+    0,
+    size / 2,
+    size / 2,
+    size / 2
+  );
+  g.addColorStop(0, "#ffffff");
+  g.addColorStop(0.08, "#ffffff");
+  g.addColorStop(0.15, "#fffdf0");
+  g.addColorStop(0.25, "#fef8d8");
+  g.addColorStop(0.4, "#ffed87");
+  g.addColorStop(0.55, "#ffda65");
+  g.addColorStop(0.7, "rgba(255, 191, 58, 0.65)");
+  g.addColorStop(0.85, "rgba(255, 173, 43, 0.4)");
+  g.addColorStop(1, "rgba(255, 160, 36, 0)");
+
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+
+  // Add subtle outer glow
+  ctx.save();
+  const outerGlow = ctx.createRadialGradient(
+    size / 2,
+    size / 2,
+    size * 0.48,
+    size / 2,
+    size / 2,
+    size * 0.7
+  );
+  outerGlow.addColorStop(0, "rgba(255, 190, 60, 0.3)");
+  outerGlow.addColorStop(0.5, "rgba(255, 190, 60, 0.1)");
+  outerGlow.addColorStop(1, "rgba(255, 160, 36, 0)");
+  ctx.globalCompositeOperation = "destination-over";
+  ctx.fillStyle = outerGlow;
+  ctx.fillRect(0, 0, size, size);
+  ctx.restore();
+
+  const texture = new THREE.Texture(canvas);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function makeMoonTexture(size = 256) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext("2d");
+
+  // Clip to a circular shape
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
+  ctx.clip();
+
+  // Moon base glow
+  const g = ctx.createRadialGradient(
+    size / 2,
+    size / 2,
+    0,
+    size / 2,
+    size / 2,
+    size / 2
+  );
+  g.addColorStop(0, "#ffffff");
+  g.addColorStop(0.15, "#f0f8ff");
+  g.addColorStop(0.35, "#e1eeff");
+  g.addColorStop(0.75, "rgba(180, 203, 228, 0.45)");
+  g.addColorStop(1, "rgba(176, 198, 225, 0)");
+
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+
+  // Create subtle crescent effect
+  ctx.save();
+  ctx.globalCompositeOperation = "source-atop";
+  const shadowGradient = ctx.createRadialGradient(
+    size / 2 + size * 0.1,
+    size / 2 - size * 0.1,
+    0,
+    size / 2 + size * 0.1,
+    size / 2 - size * 0.1,
+    size / 2
+  );
+  shadowGradient.addColorStop(0, "rgba(70, 90, 120, 0)");
+  shadowGradient.addColorStop(0.7, "rgba(70, 90, 120, 0.15)");
+  shadowGradient.addColorStop(1, "rgba(70, 90, 120, 0.3)");
+  ctx.fillStyle = shadowGradient;
+  ctx.fillRect(0, 0, size, size);
+  ctx.restore();
+
+  const texture = new THREE.Texture(canvas);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+// RAIN TEXTURE (vertical streak)
+function makeRainTexture({ color = "#abd8fa", length = 128, thickness = 3 }) {
+  const canvas = document.createElement("canvas");
+  canvas.width = thickness;
+  canvas.height = length;
+  const ctx = canvas.getContext("2d");
+  const gradient = ctx.createLinearGradient(0, 0, 0, length);
+  gradient.addColorStop(0, "rgba(171,216,250,0)");
+  gradient.addColorStop(0.13, color);
+  gradient.addColorStop(0.87, color);
+  gradient.addColorStop(1, "rgba(171,216,250,0)");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, thickness, length);
+  const texture = new THREE.Texture(canvas);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+// SNOW TEXTURE (soft dot)
+function makeSnowTexture({ color = "#fff", size = 48 }) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  const gradient = ctx.createRadialGradient(
+    size / 2,
+    size / 2,
+    1,
+    size / 2,
+    size / 2,
+    size / 2
+  );
+  gradient.addColorStop(0, color);
+  gradient.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, size, size);
+  const texture = new THREE.Texture(canvas);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+// RAIN PARTICLES (APPLE-LIKE ANIMATION)
+function RainParticles({ modelSize, count = 160, rainTexture }) {
+  const group = useRef();
+  const drops = useRef([]);
+  const { camera } = useThree();
+
+  // Calculate cloud height similar to the cloud positioning
+  const cloudHeight = useMemo(() => {
+    return modelSize.y * (0.7 + Math.random() * 0.23);
+  }, [modelSize]);
+
+  const [dropData] = useState(() =>
+    Array.from({ length: count }).map(() => ({
+      // Horizontal spread similar to clouds
+      x: (Math.random() * 2 - 1) * (modelSize.x || 12) * 0.9,
+      // Start at cloud height, with small variations
+      y: cloudHeight * (0.9 + Math.random() * 0.2),
+      // Depth similar to clouds
+      z: (Math.random() * 2 - 1) * (modelSize.x || 10) * 0.8,
+      speed: Math.random() * 0.18 + 0.11,
+      sway: Math.random() * Math.PI * 2,
+      length: Math.random() * 0.4 + 0.9,
+      width: Math.random() * 0.02 + 0.06,
+      opacity: Math.random() * 0.15 + 0.7,
+    }))
+  );
+
+  // Keep cloud height updated based on camera viewpoint
+  useFrame(() => {
+    drops.current.forEach((mesh, i) => {
+      if (!mesh) return;
+      dropData[i].y -= dropData[i].speed;
+      mesh.position.x =
+        dropData[i].x + Math.sin(dropData[i].sway + dropData[i].y * 0.3) * 0.09;
+      mesh.position.y = dropData[i].y;
+      mesh.position.z = dropData[i].z;
+      
+      // When rain reaches ground, reset to cloud height
+      if (dropData[i].y < -modelSize.y * 0.5) {
+        // Reset to a random cloud position horizontally
+        dropData[i].x = (Math.random() * 2 - 1) * (modelSize.x || 12) * 0.9;
+        dropData[i].z = (Math.random() * 2 - 1) * (modelSize.x || 10) * 0.8;
+        // Reset at cloud height
+        dropData[i].y = cloudHeight * (0.9 + Math.random() * 0.2);
+      }
+      mesh.rotation.z = -0.2;
+    });
+  });
+
+  return (
+    <group ref={group}>
+      {dropData.map((d, i) => (
+        <mesh key={i} ref={(el) => (drops.current[i] = el)}>
+          <planeGeometry args={[d.width, d.length]} />
+          <meshBasicMaterial
+            map={rainTexture}
+            transparent
+            opacity={d.opacity}
+            depthWrite={false}
+          />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+// SNOW PARTICLES (APPLE-LIKE ANIMATION)
+function SnowParticles({ modelSize, count = 80, snowTexture }) {
+  const group = useRef();
+  const flakes = useRef([]);
+  const [flakeData] = useState(() =>
+    Array.from({ length: count }).map(() => ({
+      x: (Math.random() * 2 - 1) * (modelSize.x || 10),
+      y: Math.random() * ((modelSize.y || 10) * 1.08),
+      z: (Math.random() * 2 - 1) * (modelSize.x || 8) * 0.8,
+      speed: Math.random() * 0.05 + 0.02,
+      drift: Math.random() * Math.PI * 2,
+      driftSpeed: Math.random() * 0.4 + 0.3,
+      size: Math.random() * 0.19 + 0.18,
+      opacity: 0.46 + Math.random() * 0.33,
+      rotationSpeed: (Math.random() - 0.5) * 0.01,
+      rotation: Math.random() * Math.PI,
+    }))
+  );
+
+  useFrame((state) => {
+    const time = state.clock.getElapsedTime();
+    flakes.current.forEach((mesh, i) => {
+      if (!mesh) return;
+      flakeData[i].y -= flakeData[i].speed;
+      const horizontalDrift =
+        Math.sin(time * flakeData[i].driftSpeed + flakeData[i].drift) * 0.25;
+      mesh.position.x = flakeData[i].x + horizontalDrift;
+      mesh.position.y = flakeData[i].y;
+      mesh.position.z = flakeData[i].z;
+      mesh.rotation.z += flakeData[i].rotationSpeed;
+      if (flakeData[i].y < -1.5) {
+        flakeData[i].y = (modelSize.y || 10) * 1.03 + 1.5;
+        flakeData[i].x = (Math.random() * 2 - 1) * (modelSize.x || 10);
+      }
+    });
+  });
+
+  return (
+    <group ref={group}>
+      {flakeData.map((d, i) => (
+        <mesh key={i} ref={(el) => (flakes.current[i] = el)}>
+          <planeGeometry args={[d.size, d.size]} />
+          <meshBasicMaterial
+            map={snowTexture}
+            transparent
+            opacity={d.opacity}
+            depthWrite={false}
+          />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+function ThunderstormEffect({ modelSize }) {
+  const [lightningIntensity, setLightningIntensity] = useState(0);
+
   useEffect(() => {
+    let timeout;
+    const triggerLightning = () => {
+      setLightningIntensity(0.8);
+      timeout = setTimeout(() => {
+        setLightningIntensity(0.3);
+        timeout = setTimeout(() => {
+          setLightningIntensity(0.7);
+          timeout = setTimeout(() => {
+            setLightningIntensity(0);
+            timeout = setTimeout(triggerLightning, 3000 + Math.random() * 7000);
+          }, 70);
+        }, 50);
+      }, 80);
+    };
+    timeout = setTimeout(triggerLightning, 1000 + Math.random() * 3000);
+    return () => clearTimeout(timeout);
+  }, []);
+
+  if (lightningIntensity <= 0) return null;
+
+  return (
+    <mesh position={[0, modelSize.y / 2, 0]}>
+      <planeGeometry args={[modelSize.x * 3, modelSize.y * 3]} />
+      <meshBasicMaterial
+        color="#f9fafb"
+        transparent
+        opacity={lightningIntensity}
+        depthWrite={false}
+      />
+    </mesh>
+  );
+}
+
+// SUN/MOON POSITION
+function getSunMoonPosition(modelSize, camera, isDay) {
+  // Calculate view frustum width based on camera position and FOV
+  const distance = camera.position.length() * 0.8;
+  const vFov = camera.fov * Math.PI / 180;
+  const viewHeight = 2 * Math.tan(vFov / 2) * distance;
+  const viewWidth = viewHeight * camera.aspect;
+  
+  // Top right position (with slight margins)
+  return [
+    viewWidth * 0.35,                // X: 35% from center toward right
+    viewHeight * 0.35,               // Y: 35% from center toward top
+    -distance * 0.95                 // Z: slightly in front of the camera's view plane
+  ];
+}
+
+function isNearSunMoon(cloudPos, sunMoonPos, margin = 7.5) {
+  return (
+    Math.abs(cloudPos[0] - sunMoonPos[0]) < margin &&
+    Math.abs(cloudPos[1] - sunMoonPos[1]) < margin &&
+    Math.abs(cloudPos[2] - sunMoonPos[2]) < margin
+  );
+}
+
+// Enhanced Sun
+function EnhancedSun({ pos }) {
+  const sunTexture = useMemo(() => makeSunTexture(512), []);
+  return (
+    <Billboard position={pos}>
+      <mesh>
+        <planeGeometry args={[9, 9]} />
+        <meshBasicMaterial
+          map={sunTexture}
+          transparent
+          opacity={0.95}
+          depthWrite={false}
+        />
+      </mesh>
+    </Billboard>
+  );
+}
+
+// Night Stars
+function NightStars({ modelSize }) {
+  const stars = useMemo(() => {
+    const geometry = new THREE.BufferGeometry();
+    const vertices = [];
+    const sizes = [];
+    const colors = [];
+    for (let i = 0; i < 300; i++) {
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1) / 3;
+      const x = modelSize.x * 1.5 * Math.sin(phi) * Math.cos(theta);
+      const y =
+        modelSize.y * 1.5 * Math.sin(phi) * Math.sin(theta) + modelSize.y / 2;
+      const z = modelSize.x * 1.5 * Math.cos(phi);
+      vertices.push(x, y, z);
+      sizes.push(Math.random() * 1.5 + 0.5);
+      const color = new THREE.Color();
+      if (Math.random() > 0.8) {
+        color.setRGB(0.8, 0.9, 1);
+      } else if (Math.random() > 0.95) {
+        color.setRGB(1, 0.9, 0.7);
+      } else {
+        color.setRGB(1, 1, 1);
+      }
+      colors.push(color.r, color.g, color.b);
+    }
+    geometry.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute(vertices, 3)
+    );
+    geometry.setAttribute("size", new THREE.Float32BufferAttribute(sizes, 1));
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    const material = new THREE.PointsMaterial({
+      size: 0.2,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.7,
+    });
+    return <points geometry={geometry} material={material} />;
+  }, [modelSize]);
+  return stars;
+}
+
+// WEATHER EFFECTS COMPONENT
+const WeatherEffect = ({ condition, modelSize, isDay = true }) => {
+  const { scene, camera } = useThree();
+  const sunTexture = useMemo(() => makeSunTexture(256), []);
+  const moonTexture = useMemo(() => makeMoonTexture(256), []);
+  const rainTexture = useMemo(() => makeRainTexture({}), []);
+  const snowTexture = useMemo(() => makeSnowTexture({}), []);
+
+  useEffect(() => {
+    scene.background = null;
+    scene.fog = null;
     return () => {
-      // Reset scene background and fog
-      scene.background = new THREE.Color(0x87CEEB);
+      scene.background = null;
       scene.fog = null;
     };
   }, [scene]);
 
-  // Set up weather effects
-  useEffect(() => {
-    if (!condition || !effectRef.current) return;
-    const group = effectRef.current;
+  const c = condition ? condition.toLowerCase() : "";
+  const isRain = c.includes("rain") || c.includes("drizzle");
+  const isSnow = c.includes("snow") || c.includes("sleet");
+  const isFog = c.includes("fog") || c.includes("mist");
+  const isSunny = c.includes("clear") || c.includes("sunny");
+  const isPartly = c.includes("partly");
+  const isCloudy = c.includes("cloudy") || c.includes("overcast");
+  const isThunder = c.includes("thunder") || c.includes("storm");
+
+  const SunMoonAtCorner = () => {
+    const [position, setPosition] = useState([0, 0, 0]);
     
-    // Clear previous effects
-    while (group.children.length) {
-      const child = group.children[0];
-      if (child.geometry) child.geometry.dispose();
-      if (child.material) child.material.dispose();
-      group.remove(child);
-    }
+    useFrame(() => {
+      // Calculate position in every frame to adapt to camera changes
+      const distance = camera.position.length() * 0.8;
+      const vFov = camera.fov * Math.PI / 180;
+      const viewHeight = 2 * Math.tan(vFov / 2) * distance;
+      const viewWidth = viewHeight * camera.aspect;
+      
+      // Top right position
+      setPosition([
+        viewWidth * 0.60,
+        viewHeight * 0.85,
+        -distance * 0.95
+      ]);
+    });
+
+    return isDay ? (
+      <EnhancedSun pos={position} />
+    ) : (
+      <Billboard position={position}>
+        <mesh>
+          <planeGeometry args={[8, 8]} />
+          <meshBasicMaterial
+            map={moonTexture}
+            transparent
+            opacity={0.91}
+            depthWrite={false}
+          />
+        </mesh>
+      </Billboard>
+    );
+  };
+
+  // Get the position for calculation with clouds
+  const sunMoonPos = useMemo(() => {
+    const distance = camera.position.length() * 0.8;
+    const vFov = camera.fov * Math.PI / 180;
+    const viewHeight = 2 * Math.tan(vFov / 2) * distance;
+    const viewWidth = viewHeight * camera.aspect;
     
-    // Scale to model size
-    scaleRef.current = Math.max(modelSize.x, modelSize.y, modelSize.z) * 2.5;
-    
-    const conditionLower = condition.toLowerCase();
-    
-    // Set appropriate sky color and fog based on weather and time of day
-    if (["rain", "drizzle", "thunderstorm"].includes(conditionLower)) {
-      // Rainy sky
-      scene.background = new THREE.Color(isDay ? 0x4B5D67 : 0x1A2A33);
-      scene.fog = new THREE.FogExp2(isDay ? 0x4B5D67 : 0x1A2A33, 0.005);
-      
-      // Add rain particles
-      particleCountRef.current = conditionLower === "drizzle" ? 3000 : 
-                                conditionLower === "thunderstorm" ? 7000 : 5000;
-      
-      const rainGeometry = new THREE.BufferGeometry();
-      const rainMaterial = new THREE.PointsMaterial({
-        color: conditionLower === "thunderstorm" ? 0x8888ff : 0xaaaaaa,
-        size: conditionLower === "drizzle" ? 0.05 : 0.1,
-        transparent: true,
-        opacity: 0.7,
-      });
+    return [
+      viewWidth * 0.35,
+      viewHeight * 0.35,
+      -distance * 0.95
+    ];
+  }, [camera, modelSize]);
 
-      const positions = new Float32Array(particleCountRef.current * 3);
-      const velocities = new Float32Array(particleCountRef.current);
-
-      for (let i = 0; i < particleCountRef.current; i++) {
-        const i3 = i * 3;
-        positions[i3] = (Math.random() * 2 - 1) * scaleRef.current;
-        positions[i3 + 1] = Math.random() * scaleRef.current * 0.8 + modelSize.y * 1.5;
-        positions[i3 + 2] = (Math.random() * 2 - 1) * scaleRef.current;
-        velocities[i] = 0.1 + Math.random() * 0.3;
-      }
-
-      rainGeometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-      rainGeometry.setAttribute("velocity", new THREE.BufferAttribute(velocities, 1));
-
-      const rainDrops = new THREE.Points(rainGeometry, rainMaterial);
-      group.add(rainDrops);
-      
-      // Add storm clouds
-      const cloudCount = 20;
-      cloudsRef.current = [];
-      
-      for (let i = 0; i < cloudCount; i++) {
-        const cloudSize = 3 + Math.random() * 7;
-        const cloudGeometry = new THREE.SphereGeometry(cloudSize, 8, 8);
-        const cloudMaterial = new THREE.MeshLambertMaterial({
-          color: conditionLower === "thunderstorm" ? 0x333333 : 0x666666,
-          transparent: true,
-          opacity: 0.7 + Math.random() * 0.3,
-        });
-
-        const cloud = new THREE.Mesh(cloudGeometry, cloudMaterial);
-        
-        // Position clouds above the model
-        cloud.position.set(
-          (Math.random() * 2 - 1) * scaleRef.current * 0.8,
-          modelSize.y * 1.5 + 10 + Math.random() * 20,
-          (Math.random() * 2 - 1) * scaleRef.current * 0.8
-        );
-        
-        // Scale clouds for variety
-        const scaleX = 1.5 + Math.random() * 1.0;
-        const scaleY = 0.6 + Math.random() * 0.4;
-        const scaleZ = 1.0 + Math.random() * 0.8;
-        cloud.scale.set(scaleX, scaleY, scaleZ);
-        
-        // Add velocity for animation
-        cloud.userData.velocity = (Math.random() - 0.5) * 0.03;
-        
-        cloudsRef.current.push(cloud);
-        group.add(cloud);
-      }
-      
-      // Add lightning for thunderstorms
-      if (conditionLower === "thunderstorm") {
-        const lightningGeometry = new THREE.BoxGeometry(0.5, 15, 0.5);
-        const lightningMaterial = new THREE.MeshBasicMaterial({
-          color: 0xFFFFFF,
-          transparent: true,
-          opacity: 0,
-        });
-        
-        const lightning = new THREE.Mesh(lightningGeometry, lightningMaterial);
-        lightning.position.set(0, modelSize.y * 1.5, 0);
-        lightning.userData.active = false;
-        lightning.userData.timer = 0;
-        
-        group.add(lightning);
-      }
-    } else if (conditionLower === "snow") {
-      // Snowy sky
-      scene.background = new THREE.Color(isDay ? 0xE8F4FA : 0x2A3B4C);
-      scene.fog = new THREE.FogExp2(isDay ? 0xE8F4FA : 0x2A3B4C, 0.003);
-      
-      // Add snow particles
-      particleCountRef.current = 4000;
-      const snowGeometry = new THREE.BufferGeometry();
-      const snowMaterial = new THREE.PointsMaterial({
-        color: 0xFFFFFF,
-        size: 0.2,
-        transparent: true,
-        opacity: 0.8,
-      });
-
-      const positions = new Float32Array(particleCountRef.current * 3);
-      const velocities = new Float32Array(particleCountRef.current * 3);
-
-      for (let i = 0; i < particleCountRef.current; i++) {
-        const i3 = i * 3;
-        positions[i3] = (Math.random() * 2 - 1) * scaleRef.current;
-        positions[i3 + 1] = Math.random() * scaleRef.current * 0.8 + modelSize.y * 1.5;
-        positions[i3 + 2] = (Math.random() * 2 - 1) * scaleRef.current;
-        
-        // Random velocities for more natural movement
-        velocities[i3] = (Math.random() - 0.5) * 0.05;
-        velocities[i3 + 1] = 0.05 + Math.random() * 0.1;
-        velocities[i3 + 2] = (Math.random() - 0.5) * 0.05;
-      }
-
-      snowGeometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-      snowGeometry.setAttribute("velocity", new THREE.BufferAttribute(velocities, 3));
-
-      const snowflakes = new THREE.Points(snowGeometry, snowMaterial);
-      group.add(snowflakes);
-      
-      // Add light clouds for snow
-      const cloudCount = 15;
-      cloudsRef.current = [];
-      
-      for (let i = 0; i < cloudCount; i++) {
-        const cloudSize = 3 + Math.random() * 5;
-        const cloudGeometry = new THREE.SphereGeometry(cloudSize, 8, 8);
-        const cloudMaterial = new THREE.MeshLambertMaterial({
-          color: 0xDDDDDD,
-          transparent: true,
-          opacity: 0.6 + Math.random() * 0.2,
-        });
-
-        const cloud = new THREE.Mesh(cloudGeometry, cloudMaterial);
-        
-        // Position clouds above the model
-        cloud.position.set(
-          (Math.random() * 2 - 1) * scaleRef.current * 0.8,
-          modelSize.y * 1.5 + 10 + Math.random() * 15,
-          (Math.random() * 2 - 1) * scaleRef.current * 0.8
-        );
-        
-        // Scale clouds for variety
-        const scaleX = 1.2 + Math.random() * 0.8;
-        const scaleY = 0.6 + Math.random() * 0.4;
-        const scaleZ = 1.0 + Math.random() * 0.6;
-        cloud.scale.set(scaleX, scaleY, scaleZ);
-        
-        // Add velocity for animation
-        cloud.userData.velocity = (Math.random() - 0.5) * 0.02;
-        
-        cloudsRef.current.push(cloud);
-        group.add(cloud);
-      }
-    } else if (["clouds", "cloudy", "partly cloudy", "overcast"].includes(conditionLower)) {
-      // Cloudy sky
-      scene.background = new THREE.Color(isDay ? 0xB4C4D0 : 0x2A3B4C);
-      scene.fog = new THREE.FogExp2(isDay ? 0xB4C4D0 : 0x2A3B4C, 0.001);
-      
-      // Add clouds
-      const cloudCount = conditionLower === "partly cloudy" ? 10 : 
-                         conditionLower === "overcast" ? 25 : 15;
-      cloudsRef.current = [];
-      
-      for (let i = 0; i < cloudCount; i++) {
-        const cloudSize = 3 + Math.random() * 6;
-        const cloudGeometry = new THREE.SphereGeometry(cloudSize, 8, 8);
-        const cloudMaterial = new THREE.MeshLambertMaterial({
-          color: isDay ? 0xCCCCCC : 0x666666,
-          transparent: true,
-          opacity: 0.6 + Math.random() * 0.3,
-        });
-
-        const cloud = new THREE.Mesh(cloudGeometry, cloudMaterial);
-        
-        // Position clouds above the model
-        cloud.position.set(
-          (Math.random() * 2 - 1) * scaleRef.current * 0.8,
-          modelSize.y * 1.5 + 10 + Math.random() * 15,
-          (Math.random() * 2 - 1) * scaleRef.current * 0.8
-        );
-        
-        // Scale clouds for variety
-        const scaleX = 1.5 + Math.random() * 1.0;
-        const scaleY = 0.6 + Math.random() * 0.4;
-        const scaleZ = 1.0 + Math.random() * 0.8;
-        cloud.scale.set(scaleX, scaleY, scaleZ);
-        
-        // Add velocity for animation
-        cloud.userData.velocity = (Math.random() - 0.5) * 0.02;
-        
-        cloudsRef.current.push(cloud);
-        group.add(cloud);
-      }
-      
-      // Add sun or moon for partly cloudy
-      if (conditionLower === "partly cloudy") {
-        if (isDay) {
-          // Add sun
-          const sunGeometry = new THREE.SphereGeometry(5, 32, 32);
-          const sunMaterial = new THREE.MeshBasicMaterial({
-            color: 0xFFFF99,
-            transparent: true,
-            opacity: 0.8,
-          });
-          
-          const sun = new THREE.Mesh(sunGeometry, sunMaterial);
-          sun.position.set(
-            scaleRef.current * 0.7,
-            modelSize.y * 1.5 + 30,
-            -scaleRef.current * 0.7
+  const clouds = useMemo(() => {
+    let count =
+      isCloudy && !isPartly
+        ? 27
+        : isRain
+        ? 19
+        : isSnow
+        ? 16
+        : isPartly
+        ? 11
+        : 0;
+    let color = isDay ? "#e3eaf6" : "#b9c3e1";
+    return count > 0
+      ? [...Array(count)].map((_, i) => {
+          let tryCount = 0;
+          let pos;
+          do {
+            pos = [
+              (Math.random() * 2 - 1) *
+                (modelSize.x || 14) *
+                (0.67 + Math.random() * 0.38),
+              isDay
+                ? modelSize.y * (0.7 + Math.random() * 0.23)
+                : modelSize.y * (0.6 + Math.random() * 1),
+              (Math.random() * 2 - 1) *
+                (modelSize.x || 10) *
+                (0.81 + Math.random()),
+            ];
+            tryCount++;
+          } while (isNearSunMoon(pos, sunMoonPos, 8.2) && tryCount < 10);
+          return (
+            <Cloud
+              key={i}
+              position={pos}
+              opacity={0.39 + Math.random() * 0.16}
+              speed={0.09 + Math.random() * 0.13}
+              width={6 + Math.random() * 13}
+              depth={1.7 + Math.random() * 2}
+              segments={30}
+              color={color}
+            />
           );
-          
-          // Add glow
-          const glowGeometry = new THREE.SphereGeometry(7, 32, 32);
-          const glowMaterial = new THREE.MeshBasicMaterial({
-            color: 0xFFFFCC,
-            transparent: true,
-            opacity: 0.4,
-          });
-          
-          const glow = new THREE.Mesh(glowGeometry, glowMaterial);
-          sun.add(glow);
-          
-          // Add sunlight
-          const sunLight = new THREE.DirectionalLight(0xFFFFCC, 0.8);
-          sunLight.position.copy(sun.position);
-          
-          group.add(sun, sunLight);
-          sunRef.current = sun;
-        } else {
-          // Add moon
-          const moonGeometry = new THREE.SphereGeometry(4, 32, 32);
-          const moonMaterial = new THREE.MeshBasicMaterial({
-            color: 0xDDDDFF,
-            transparent: true,
-            opacity: 0.9,
-          });
-          
-          const moon = new THREE.Mesh(moonGeometry, moonMaterial);
-          moon.position.set(
-            scaleRef.current * 0.7,
-            modelSize.y * 1.5 + 30,
-            -scaleRef.current * 0.7
-          );
-          
-          // Add glow
-          const glowGeometry = new THREE.SphereGeometry(5, 32, 32);
-          const glowMaterial = new THREE.MeshBasicMaterial({
-            color: 0xCCCCFF,
-            transparent: true,
-            opacity: 0.3,
-          });
-          
-          const glow = new THREE.Mesh(glowGeometry, glowMaterial);
-          moon.add(glow);
-          
-          // Add moonlight
-          const moonLight = new THREE.DirectionalLight(0xCCCCFF, 0.5);
-          moonLight.position.copy(moon.position);
-          
-          group.add(moon, moonLight);
-          moonRef.current = moon;
-        }
-      }
-    } else if (["mist", "fog", "haze"].includes(conditionLower)) {
-      // Foggy sky
-      scene.background = new THREE.Color(isDay ? 0xCCCCCC : 0x444444);
-      scene.fog = new THREE.FogExp2(isDay ? 0xCCCCCC : 0x444444, 0.008);
-      
-      // Add fog particles
-      particleCountRef.current = 3000;
-      const fogGeometry = new THREE.BufferGeometry();
-      const fogMaterial = new THREE.PointsMaterial({
-        color: isDay ? 0xDDDDDD : 0x999999,
-        size: 0.5,
-        transparent: true,
-        opacity: 0.3,
-      });
+        })
+      : [];
+  }, [c, modelSize, isDay, isRain, isSnow, isPartly, isCloudy, sunMoonPos, camera]);
 
-      const positions = new Float32Array(particleCountRef.current * 3);
-      for (let i = 0; i < particleCountRef.current; i++) {
-        const i3 = i * 3;
-        positions[i3] = (Math.random() * 2 - 1) * scaleRef.current;
-        positions[i3 + 1] = (Math.random() * 2 - 1) * scaleRef.current * 0.5 + modelSize.y;
-        positions[i3 + 2] = (Math.random() * 2 - 1) * scaleRef.current;
-      }
+  const sunMoon =
+  isSunny || isPartly ? <SunMoonAtCorner /> : null;
 
-      fogGeometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-      const fogPoints = new THREE.Points(fogGeometry, fogMaterial);
-      group.add(fogPoints);
-    } else if (["clear", "sunny"].includes(conditionLower)) {
-      // Clear sky
-      scene.background = new THREE.Color(isDay ? 0x87CEEB : 0x0C1445);
-      scene.fog = null;
-      
-      if (isDay) {
-        // Add sun
-        const sunGeometry = new THREE.SphereGeometry(6, 32, 32);
-        const sunMaterial = new THREE.MeshBasicMaterial({
-          color: 0xFFFF00,
-          transparent: true,
-          opacity: 0.9,
-        });
-        
-        const sun = new THREE.Mesh(sunGeometry, sunMaterial);
-        sun.position.set(
-          scaleRef.current * 0.7,
-          modelSize.y * 1.5 + 30,
-          -scaleRef.current * 0.7
-        );
-        
-        // Add glow
-        const glowGeometry = new THREE.SphereGeometry(9, 32, 32);
-        const glowMaterial = new THREE.MeshBasicMaterial({
-          color: 0xFFFF99,
-          transparent: true,
-          opacity: 0.4,
-        });
-        
-        const glow = new THREE.Mesh(glowGeometry, glowMaterial);
-        sun.add(glow);
-        
-        // Add sunlight
-        const sunLight = new THREE.DirectionalLight(0xFFFFCC, 1.2);
-        sunLight.position.copy(sun.position);
-        
-        group.add(sun, sunLight);
-        sunRef.current = sun;
-        
-        // Add a few small clouds for realism
-        const cloudCount = 5;
-        cloudsRef.current = [];
-        
-        for (let i = 0; i < cloudCount; i++) {
-          const cloudSize = 2 + Math.random() * 3;
-          const cloudGeometry = new THREE.SphereGeometry(cloudSize, 8, 8);
-          const cloudMaterial = new THREE.MeshLambertMaterial({
-            color: 0xFFFFFF,
-            transparent: true,
-            opacity: 0.4 + Math.random() * 0.2,
-          });
+  const fog = isFog ? (
+    <Billboard position={[0, modelSize.y * 0.18, 0]}>
+      <mesh>
+        <planeGeometry
+          args={[modelSize.x * 2 || 28, modelSize.x * 0.7 || 10]}
+        />
+        <meshBasicMaterial
+          color="#dbe3ee"
+          transparent
+          opacity={isDay ? 0.2 : 0.14}
+          depthWrite={false}
+        />
+      </mesh>
+    </Billboard>
+  ) : null;
 
-          const cloud = new THREE.Mesh(cloudGeometry, cloudMaterial);
-          
-          // Position clouds above the model
-          cloud.position.set(
-            (Math.random() * 2 - 1) * scaleRef.current * 0.8,
-            modelSize.y * 1.5 + 10 + Math.random() * 15,
-            (Math.random() * 2 - 1) * scaleRef.current * 0.8
-          );
-          
-          // Scale clouds for variety
-          const scaleX = 1.2 + Math.random() * 0.6;
-          const scaleY = 0.5 + Math.random() * 0.3;
-          const scaleZ = 0.8 + Math.random() * 0.4;
-          cloud.scale.set(scaleX, scaleY, scaleZ);
-          
-          // Add velocity for animation
-          cloud.userData.velocity = (Math.random() - 0.5) * 0.01;
-          
-          cloudsRef.current.push(cloud);
-          group.add(cloud);
-        }
-      } else {
-        // Add moon
-        const moonGeometry = new THREE.SphereGeometry(5, 32, 32);
-        const moonMaterial = new THREE.MeshBasicMaterial({
-          color: 0xFFFFDD,
-          transparent: true,
-          opacity: 0.9,
-        });
-        
-        const moon = new THREE.Mesh(moonGeometry, moonMaterial);
-        moon.position.set(
-          scaleRef.current * 0.7,
-          modelSize.y * 1.5 + 30,
-          -scaleRef.current * 0.7
-        );
-        
-        // Add glow
-        const glowGeometry = new THREE.SphereGeometry(6, 32, 32);
-        const glowMaterial = new THREE.MeshBasicMaterial({
-          color: 0xEEEECC,
-          transparent: true,
-          opacity: 0.3,
-        });
-        
-        const glow = new THREE.Mesh(glowGeometry, glowMaterial);
-        moon.add(glow);
-        
-        // Add moonlight
-        const moonLight = new THREE.DirectionalLight(0xCCCCFF, 0.7);
-        moonLight.position.copy(moon.position);
-        
-        group.add(moon, moonLight);
-        moonRef.current = moon;
-        
-        // Add stars
-        const starsGeometry = new THREE.BufferGeometry();
-        const starsMaterial = new THREE.PointsMaterial({
-          color: 0xFFFFFF,
-          size: 0.2,
-          transparent: true,
-          opacity: 0.8,
-        });
+  return (
+    <group>
+      {clouds}
+      {isThunder && <ThunderstormEffect modelSize={modelSize} />}
+      {isRain && (
+        <RainParticles modelSize={modelSize} rainTexture={rainTexture} />
+      )}
+      {isSnow && (
+        <SnowParticles modelSize={modelSize} snowTexture={snowTexture} />
+      )}
+      {fog}
+      {sunMoon}
+    </group>
+  );
+};
 
-        const starsCount = 1000;
-        const starsPositions = new Float32Array(starsCount * 3);
+// DYNAMIC LIGHTING FOLLOWING CAMERA
+function DynamicLight({ modelSize }) {
+  const { camera } = useThree();
+  const lightRef = useRef();
+  // Add this:
+  const targetRef = useRef();
 
-        for (let i = 0; i < starsCount; i++) {
-          const i3 = i * 3;
-          starsPositions[i3] = (Math.random() * 2 - 1) * scaleRef.current * 2;
-          starsPositions[i3 + 1] = Math.random() * scaleRef.current * 2;
-          starsPositions[i3 + 2] = (Math.random() * 2 - 1) * scaleRef.current * 2;
-        }
-
-        starsGeometry.setAttribute("position", new THREE.BufferAttribute(starsPositions, 3));
-        const stars = new THREE.Points(starsGeometry, starsMaterial);
-        group.add(stars);
-      }
-    } else {
-      // Default clear sky
-      scene.background = new THREE.Color(isDay ? 0x87CEEB : 0x0C1445);
-      scene.fog = null;
-    }
-  }, [condition, modelSize, scene, isDay]);
-
-  // Animate weather effects
-  useFrame(({ clock }) => {
-    if (!effectRef.current) return;
-    const group = effectRef.current;
-    const time = clock.getElapsedTime();
-
-    const conditionLower = condition?.toLowerCase();
-    
-    // Animate rain
-    if (["rain", "drizzle", "thunderstorm"].includes(conditionLower)) {
-      const rainPoints = group.children.find(child => child instanceof THREE.Points);
-      if (rainPoints) {
-        const positions = rainPoints.geometry.attributes.position.array;
-        const velocities = rainPoints.geometry.attributes.velocity.array;
-        
-        for (let i = 0; i < particleCountRef.current; i++) {
-          const i3 = i * 3;
-          positions[i3 + 1] -= velocities[i];
-          
-          // Add slight horizontal movement for realism
-          positions[i3] += Math.sin(time * 0.1 + i * 0.01) * 0.01;
-          
-          if (positions[i3 + 1] < -modelSize.y) {
-            positions[i3 + 1] = modelSize.y * 1.5 + scaleRef.current * 0.5;
-            positions[i3] = (Math.random() * 2 - 1) * scaleRef.current;
-            positions[i3 + 2] = (Math.random() * 2 - 1) * scaleRef.current;
-          }
-        }
-        
-        rainPoints.geometry.attributes.position.needsUpdate = true;
-      }
-      
-      // Animate clouds
-      cloudsRef.current.forEach(cloud => {
-        cloud.position.x += cloud.userData.velocity;
-        
-        // Wrap clouds around when they go off-screen
-        if (cloud.position.x > scaleRef.current * 0.8) cloud.position.x = -scaleRef.current * 0.8;
-        if (cloud.position.x < -scaleRef.current * 0.8) cloud.position.x = scaleRef.current * 0.8;
-      });
-      
-        // Animate lightning for thunderstorms
-        if (conditionLower === "thunderstorm") {
-          const lightning = group.children.find(child => 
-            child instanceof THREE.Mesh && child.geometry instanceof THREE.BoxGeometry);
-          
-          if (lightning) {
-            if (!lightning.userData.active) {
-              // Random chance to trigger lightning
-              if (Math.random() < 0.005) {
-                lightning.userData.active = true;
-                lightning.userData.timer = 0;
-                
-                // Random position for lightning
-                lightning.position.x = (Math.random() * 2 - 1) * scaleRef.current * 0.5;
-                lightning.position.z = (Math.random() * 2 - 1) * scaleRef.current * 0.5;
-                
-                // Make lightning visible
-                lightning.material.opacity = 0.8;
-                
-                // Add temporary bright light
-                const flashLight = new THREE.PointLight(0xFFFFFF, 2, scaleRef.current);
-                flashLight.position.copy(lightning.position);
-                lightning.userData.flashLight = flashLight;
-                group.add(flashLight);
-                
-                // Temporarily brighten the scene
-                scene.background = new THREE.Color(0xaaaaff);
-              }
-            } else {
-              // Animate active lightning
-              lightning.userData.timer += 0.016; // Approx 60fps
-              
-              if (lightning.userData.timer > 0.1) {
-                // Flash duration
-                lightning.material.opacity = 0;
-                lightning.userData.active = false;
-                
-                // Remove flash light
-                if (lightning.userData.flashLight) {
-                  group.remove(lightning.userData.flashLight);
-                  lightning.userData.flashLight = null;
-                }
-                
-                // Reset scene background
-                scene.background = new THREE.Color(isDay ? 0x4B5D67 : 0x1A2A33);
-              }
-            }
-          }
-        }
-      } else if (conditionLower === "snow") {
-      // Animate snow
-      const snowPoints = group.children.find(child => child instanceof THREE.Points);
-      if (snowPoints) {
-        const positions = snowPoints.geometry.attributes.position.array;
-        const velocities = snowPoints.geometry.attributes.velocity.array;
-        
-        for (let i = 0; i < particleCountRef.current; i++) {
-          const i3 = i * 3;
-          
-          // Add gentle swaying motion
-          positions[i3] += velocities[i3] + Math.sin(time * 0.5 + i * 0.1) * 0.01;
-          positions[i3 + 1] -= velocities[i3 + 1];
-          positions[i3 + 2] += velocities[i3 + 2] + Math.cos(time * 0.5 + i * 0.1) * 0.01;
-          
-          if (positions[i3 + 1] < -modelSize.y) {
-            positions[i3] = (Math.random() * 2 - 1) * scaleRef.current;
-            positions[i3 + 1] = modelSize.y * 1.5 + scaleRef.current * 0.5;
-            positions[i3 + 2] = (Math.random() * 2 - 1) * scaleRef.current;
-          }
-        }
-        
-        snowPoints.geometry.attributes.position.needsUpdate = true;
-      }
-      
-      // Animate clouds
-      cloudsRef.current.forEach(cloud => {
-        cloud.position.x += cloud.userData.velocity;
-        
-        // Wrap clouds around when they go off-screen
-        if (cloud.position.x > scaleRef.current * 0.8) cloud.position.x = -scaleRef.current * 0.8;
-        if (cloud.position.x < -scaleRef.current * 0.8) cloud.position.x = scaleRef.current * 0.8;
-      });
-    } else if (["clouds", "cloudy", "partly cloudy", "overcast"].includes(conditionLower)) {
-      // Animate clouds
-      cloudsRef.current.forEach(cloud => {
-        cloud.position.x += cloud.userData.velocity;
-        
-        // Wrap clouds around when they go off-screen
-        if (cloud.position.x > scaleRef.current * 0.8) cloud.position.x = -scaleRef.current * 0.8;
-        if (cloud.position.x < -scaleRef.current * 0.8) cloud.position.x = scaleRef.current * 0.8;
-      });
-      
-      // Animate sun or moon
-      if (sunRef.current) {
-        sunRef.current.rotation.y = time * 0.1;
-        
-        // Subtle pulsing glow
-        if (sunRef.current.children[0]) {
-          const scale = 1.0 + Math.sin(time * 0.5) * 0.05;
-          sunRef.current.children[0].scale.set(scale, scale, scale);
-        }
-      }
-      
-      if (moonRef.current) {
-        moonRef.current.rotation.y = time * 0.05;
-        
-        // Subtle pulsing glow
-        if (moonRef.current.children[0]) {
-          const scale = 1.0 + Math.sin(time * 0.3) * 0.03;
-          moonRef.current.children[0].scale.set(scale, scale, scale);
-        }
-      }
-    } else if (["clear", "sunny"].includes(conditionLower)) {
-      // Animate sun
-      if (sunRef.current) {
-        sunRef.current.rotation.y = time * 0.1;
-        
-        // Pulsing glow
-        if (sunRef.current.children[0]) {
-          const scale = 1.0 + Math.sin(time * 0.5) * 0.05;
-          sunRef.current.children[0].scale.set(scale, scale, scale);
-        }
-        
-        // Animate small clouds if present
-        cloudsRef.current.forEach(cloud => {
-          cloud.position.x += cloud.userData.velocity;
-          
-          // Wrap clouds around when they go off-screen
-          if (cloud.position.x > scaleRef.current * 0.8) cloud.position.x = -scaleRef.current * 0.8;
-          if (cloud.position.x < -scaleRef.current * 0.8) cloud.position.x = scaleRef.current * 0.8;
-        });
-      }
-      
-      // Animate moon
-      if (moonRef.current) {
-        moonRef.current.rotation.y = time * 0.05;
-        
-        // Subtle pulsing glow
-        if (moonRef.current.children[0]) {
-          const scale = 1.0 + Math.sin(time * 0.3) * 0.03;
-          moonRef.current.children[0].scale.set(scale, scale, scale);
-        }
-        
-        // Twinkle stars
-        const stars = group.children.find(child => 
-          child instanceof THREE.Points && child.geometry.attributes.position.array.length > 2000);
-        
-        if (stars) {
-          const originalOpacity = 0.8;
-          stars.material.opacity = originalOpacity + Math.sin(time * 2) * 0.1;
-        }
-      }
+  useFrame(() => {
+    if (lightRef.current && targetRef.current) {
+      // Position light slightly offset from camera, directed toward model center
+      const cameraPos = camera.position.clone();
+      const modelCenter = new THREE.Vector3(0, (modelSize.y || 12) * 0.1, 0);
+      const lightDistance = cameraPos.distanceTo(modelCenter) * 0.8;
+      const direction = modelCenter.clone().sub(cameraPos).normalize();
+      lightRef.current.position.copy(
+        cameraPos.clone().add(direction.multiplyScalar(lightDistance * 0.5))
+      );
+      targetRef.current.position.copy(modelCenter);
     }
   });
 
-  return <group ref={effectRef} />;
-};
+  return (
+    <>
+      <directionalLight
+        ref={lightRef}
+        intensity={2} // <-- Make it even brighter
+        color="#fffff9"
+        castShadow
+        shadow-mapSize-width={2048}
+        shadow-mapSize-height={2048}
+        target={targetRef.current}
+      />
+      {/* Add a mesh as target reference */}
+      <object3D ref={targetRef} />
+    </>
+  );
+}
 
-const Model = ({ url, floors, onFloorSelect, controlsRef, weather, isDay = true }) => {
+// 3D MODEL + WEATHER WRAPPER
+const Model = ({
+  url,
+  floors,
+  onFloorSelect,
+  controlsRef,
+  weather,
+  isDay = true,
+}) => {
   const { scene, camera, gl } = useThree();
   const { scene: gltfScene } = useGLTF(url);
   const raycaster = useRef(new THREE.Raycaster());
@@ -682,41 +607,31 @@ const Model = ({ url, floors, onFloorSelect, controlsRef, weather, isDay = true 
     const center = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
     setModelSize(size);
-    
-    // Center the model
     gltfScene.position.sub(center);
-    // Adjust position to ensure model is visible
-    gltfScene.position.y = 0;
+    gltfScene.position.y = -size.y * 0.9;
 
     const maxDim = Math.max(size.x, size.y, size.z);
     const fov = camera.fov * (Math.PI / 180);
-    let cameraZ = Math.abs(maxDim / 2 / Math.tan(fov / 2)) * 2.5; // Increased distance factor
-    
-    // Position camera to view the model properly
-    camera.position.set(maxDim * 0.5, size.y * 0.5, cameraZ);
-    camera.lookAt(0, size.y * 0.5, 0);
+    let cameraZ = Math.abs(maxDim / 2 / Math.tan(fov / 2)) * 2.5;
+    camera.position.set(maxDim * 0.6, size.y * 0.3, cameraZ);
+    camera.lookAt(0, size.y * 0.1, 0);
     camera.updateProjectionMatrix();
 
     if (controlsRef.current) {
-      controlsRef.current.target.set(0, size.y * 0.5, 0);
+      controlsRef.current.target.set(0, size.y * 0.1, 0);
       controlsRef.current.enablePan = false;
-      controlsRef.current.minDistance = maxDim * 0.8; // Increased minimum distance
-      controlsRef.current.maxDistance = maxDim * 5; // Increased maximum distance
+      controlsRef.current.minDistance = maxDim * 0.8;
+      controlsRef.current.maxDistance = maxDim * 5;
       controlsRef.current.update();
     }
 
     const handleResize = () => {
       camera.aspect = gl.domElement.clientWidth / gl.domElement.clientHeight;
       camera.updateProjectionMatrix();
-      
-      // Recalculate camera position to ensure model fits in view
       cameraZ = Math.abs(maxDim / 2 / Math.tan(fov / 2)) * 2.5;
-      camera.position.set(maxDim * 0.5, size.y * 0.5, cameraZ);
-      camera.lookAt(0, size.y * 0.5, 0);
-      
-      if (controlsRef.current) {
-        controlsRef.current.update();
-      }
+      camera.position.set(maxDim * 0.5, size.y * 0.2, cameraZ);
+      camera.lookAt(0, size.y * 0.1, 0);
+      if (controlsRef.current) controlsRef.current.update();
     };
 
     window.addEventListener("resize", handleResize);
@@ -732,13 +647,11 @@ const Model = ({ url, floors, onFloorSelect, controlsRef, weather, isDay = true 
       ((event.clientX - canvasBounds.left) / canvasBounds.width) * 2 - 1;
     mouse.current.y =
       -((event.clientY - canvasBounds.top) / canvasBounds.height) * 2 + 1;
-
     raycaster.current.setFromCamera(mouse.current, camera);
     const intersects = raycaster.current.intersectObjects(
       gltfScene.children,
       true
     );
-
     if (intersects.length > 0) {
       const object = intersects[0].object;
       const floorId = floors.find((f) =>
@@ -756,19 +669,27 @@ const Model = ({ url, floors, onFloorSelect, controlsRef, weather, isDay = true 
     return () => {
       canvas.removeEventListener("click", handleClick);
     };
-  }, [gl, handleClick]);
+  }, [gl, onFloorSelect]);
 
   return (
     <>
       <primitive object={gltfScene} />
-      <ambientLight intensity={isDay ? 0.8 : 0.3} />
-      <directionalLight position={[10, 10, 5]} intensity={isDay ? 1.2 : 0.5} />
+      <ambientLight intensity={isDay ? 0.6 : 0.4} />
+      <DynamicLight modelSize={modelSize} />
       <pointLight position={[0, 5, 0]} intensity={0.5} color="#00aaff" />
-      {weather && <WeatherEffect condition={weather} modelSize={modelSize} isDay={isDay} />}
+      <pointLight position={[0, -5, 0]} intensity={0.3} color="#ffffff" />
+      {weather && (
+        <WeatherEffect
+          condition={weather}
+          modelSize={modelSize}
+          isDay={isDay}
+        />
+      )}
     </>
   );
 };
 
+// 3D CANVAS WRAPPER
 const ModelViewer = ({ url, floors, onFloorSelect, weather, isDay = true }) => {
   const controlsRef = useRef();
   const [canvasStyle, setCanvasStyle] = useState({
@@ -779,14 +700,12 @@ const ModelViewer = ({ url, floors, onFloorSelect, weather, isDay = true }) => {
   useEffect(() => {
     const handleResize = () => {
       if (window.innerWidth >= 768) {
-        // For medium and large screens with sidebar
         setCanvasStyle({
           width: "calc(100% - 256px)",
           height: "100vh",
           marginLeft: "256px",
         });
       } else {
-        // For mobile screens (sidebar is hidden by default)
         setCanvasStyle({
           width: "100%",
           height: "100vh",
@@ -794,7 +713,6 @@ const ModelViewer = ({ url, floors, onFloorSelect, weather, isDay = true }) => {
         });
       }
     };
-
     handleResize();
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
@@ -803,11 +721,7 @@ const ModelViewer = ({ url, floors, onFloorSelect, weather, isDay = true }) => {
   return (
     <Canvas
       style={canvasStyle}
-      camera={{ 
-        fov: 45, // Reduced FOV for a more zoomed-out view
-        near: 0.1, 
-        far: 2000 // Increased far clipping plane
-      }}
+      camera={{ fov: 45, near: 0.1, far: 2000 }}
       gl={{ antialias: true }}
     >
       <OrbitControls
@@ -817,9 +731,8 @@ const ModelViewer = ({ url, floors, onFloorSelect, weather, isDay = true }) => {
         enableRotate={true}
         minDistance={1}
         maxDistance={1000}
-        // Start with a slightly elevated view
-        minPolarAngle={Math.PI / 6} // Limit how far up you can orbit
-        maxPolarAngle={Math.PI / 2} // Limit how far down you can orbit
+        minPolarAngle={Math.PI / 6}
+        maxPolarAngle={Math.PI / 2}
       />
       {url && (
         <Model

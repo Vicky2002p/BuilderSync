@@ -67,7 +67,6 @@ const Sidebar = () => {
         setUserName(`${profile.first_name} ${profile.last_name || ""}`);
         if (profile.image) {
           setProfileImage(profile.image);
-          console.log("Found profile image:", profile.image);
         }
       } catch (err) {
         console.error("Profile fetch error:", err);
