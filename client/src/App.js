@@ -18,10 +18,12 @@ import ResetPassword from "./pages/home/ResetPassword";
 import Projects from "./pages/project/Projects";
 import Dashboard from "./pages/dashboard/Dashboard";
 import BuildProgress from "./pages/dashboard/BuildProgress";
+import SalesProgress from "./pages/dashboard/SalesProgress";
 import Settings from "./pages/project/Settings";
 import Tenders from "./pages/project/Tenders";
 import ProjectSidebar from "./pages/project/ProjectSidebar";
 import Company from "./pages/project/Company";
+import Overview from "./pages/project/Overview";
 import Sidebar from "./pages/dashboard/Sidebar";
 import toast from "react-hot-toast";
 
@@ -240,12 +242,14 @@ function AppContent() {
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route element={<AuthLayout />}>
           <Route path="/company" element={<Company />} />
+          <Route path="/overview" element={<Overview />} />
           <Route path="/projects" element={<Projects />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/tenders" element={<Tenders />} />
         </Route>
         <Route path="/dashboard/:id" element={<ProjectLayout />}>
           <Route path="build-progress" element={<BuildProgress />} />
+          <Route path="sales-progress" element={<SalesProgress />} />
           <Route path="dashboard" element={<Dashboard />} />
         </Route>
         <Route

@@ -393,7 +393,7 @@ function NightStars({ modelSize }) {
 }
 
 // WEATHER EFFECTS COMPONENT
-const WeatherEffect = ({ condition, modelSize, isDay = true }) => {
+const WeatherEffect = ({ condition, modelSize, isDay = true, isModelLoaded }) => {
   const { scene, camera } = useThree();
   const sunTexture = useMemo(() => makeSunTexture(256), []);
   const moonTexture = useMemo(() => makeMoonTexture(256), []);
@@ -514,7 +514,7 @@ const WeatherEffect = ({ condition, modelSize, isDay = true }) => {
   }, [c, modelSize, isDay, isRain, isSnow, isPartly, isCloudy, sunMoonPos, camera]);
 
   const sunMoon =
-  isSunny || isPartly ? <SunMoonAtCorner /> : null;
+  (isSunny || isPartly) && isModelLoaded ? <SunMoonAtCorner /> : null;
 
   const fog = isFog ? (
     <Billboard position={[0, modelSize.y * 0.18, 0]}>
@@ -600,6 +600,7 @@ const Model = ({
   const raycaster = useRef(new THREE.Raycaster());
   const mouse = useRef(new THREE.Vector2());
   const [modelSize, setModelSize] = useState(new THREE.Vector3());
+  const [isModelLoaded, setIsModelLoaded] = useState(false);
 
   useEffect(() => {
     scene.add(gltfScene);
@@ -624,6 +625,8 @@ const Model = ({
       controlsRef.current.maxDistance = maxDim * 5;
       controlsRef.current.update();
     }
+
+    setIsModelLoaded(true);
 
     const handleResize = () => {
       camera.aspect = gl.domElement.clientWidth / gl.domElement.clientHeight;
@@ -683,6 +686,7 @@ const Model = ({
           condition={weather}
           modelSize={modelSize}
           isDay={isDay}
+          isModelLoaded={isModelLoaded}
         />
       )}
     </>

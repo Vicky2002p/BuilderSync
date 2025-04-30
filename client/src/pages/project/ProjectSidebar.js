@@ -25,6 +25,7 @@ const ProjectSidebar = () => {
 
   const navLinks = [
     { to: "/company", label: "Company", icon: BuildingOfficeIcon },
+    { to: "/overview", label: "Overview", icon: FolderIcon },
     { to: "/projects", label: "Projects", icon: FolderIcon },
     { to: "/tenders", label: "Tenders", icon: DocumentDuplicateIcon },
     { to: "/settings", label: "Settings", icon: Cog6ToothIcon },

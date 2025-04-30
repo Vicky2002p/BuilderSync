@@ -164,7 +164,7 @@ const Sidebar = () => {
     },
     {
       to: `/dashboard/${id}/request-buyers`,
-      label: "Request Buyers",
+      label: "Buyer Request",
       icon: UserGroupIcon,
     },
     {
