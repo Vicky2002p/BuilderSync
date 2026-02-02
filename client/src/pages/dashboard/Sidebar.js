@@ -1,3 +1,4 @@
+// src/components/Layout/Sidebar.jsx
 import { useState, useEffect, useRef } from "react";
 import { Link, useLocation, useParams, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
@@ -9,6 +10,13 @@ import {
   HomeIcon,
   Cog6ToothIcon,
   PresentationChartLineIcon,
+  Bars3Icon,
+  XMarkIcon,
+  ArrowRightOnRectangleIcon,
+  CubeIcon,
+  BuildingOfficeIcon,
+  FolderIcon,
+  ChevronRightIcon,
 } from "@heroicons/react/24/outline";
 import { supabase } from "../../utils/supabaseClient";
 import {
@@ -28,9 +36,9 @@ const Sidebar = () => {
   const [profileImage, setProfileImage] = useState(null);
   const [project, setProject] = useState(null);
   const [companyImage, setCompanyImage] = useState(null);
+  const [companyName, setCompanyName] = useState("BuildVision");
   const popoverRef = useRef(null);
 
-  // Fetch project by id
   useEffect(() => {
     const fetchProject = async () => {
       try {
@@ -38,19 +46,11 @@ const Sidebar = () => {
         setProject({
           id: projectData.id,
           name: projectData.name,
-          street: projectData.street,
-          city: projectData.city,
-          state: projectData.state,
-          country: projectData.country,
-          zip_code: projectData.zip_code,
           category: projectData.category,
-          floors: projectData.floors,
           model3DUrl: projectData.model3durl,
-          updatedAt: projectData.created_at,
         });
       } catch (err) {
         console.error("Project fetch error:", err);
-        toast.error("Failed to fetch project: " + err.message);
         setProject(null);
       }
     };
@@ -59,12 +59,11 @@ const Sidebar = () => {
     }
   }, [id]);
 
-  // Fetch user profile
   useEffect(() => {
     const fetchUser = async () => {
       try {
         const profile = await getProfile();
-        setUserName(`${profile.first_name} ${profile.last_name || ""}`);
+        setUserName(`${profile.first_name} ${profile.last_name || ""}`.trim());
         if (profile.image) {
           setProfileImage(profile.image);
         }
@@ -76,14 +75,15 @@ const Sidebar = () => {
     fetchUser();
   }, []);
 
-  // Fetch company data
   useEffect(() => {
     const fetchCompany = async () => {
       try {
         const company = await getCompany();
-        if (company && company.image) {
-          setCompanyImage(company.image);
-          console.log("Company image loaded:", company.image);
+        if (company) {
+          setCompanyName(company.name || "BuildVision");
+          if (company.image) {
+            setCompanyImage(company.image);
+          }
         }
       } catch (err) {
         console.error("Failed to fetch company:", err);
@@ -93,7 +93,6 @@ const Sidebar = () => {
     fetchCompany();
   }, []);
 
-  // Close popover on outside click
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (popoverRef.current && !popoverRef.current.contains(event.target)) {
@@ -104,24 +103,15 @@ const Sidebar = () => {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Handle image loading errors
-  const handleImageError = () => {
-    console.log("Profile image failed to load, falling back to initials");
-    setProfileImage(null);
-  };
+  const handleImageError = () => setProfileImage(null);
+  const handleCompanyImageError = () => setCompanyImage(null);
 
-  const handleCompanyImageError = () => {
-    console.log("Company image failed to load, falling back to initials");
-    setCompanyImage(null);
-  };
-
-  // Handle direct logout
   const handleLogout = async () => {
     try {
       await supabase.auth.signOut();
       localStorage.removeItem("authToken");
       clearCache();
-      toast.success("Logged out successfully!");
+      toast.success("Logged out successfully! 👋");
       navigate("/signin");
       setIsPopoverOpen(false);
       setIsSidebarOpen(false);
@@ -135,196 +125,328 @@ const Sidebar = () => {
     {
       to: `/projects`,
       label: "Projects",
-      icon: UserGroupIcon,
-    },
-    {
-      to: `/dashboard/${id}/build-progress`,
-      label: "Build Progress",
-      icon: ChartBarIcon,
-    },
-    {
-      to: `/dashboard/${id}/sales-progress`,
-      label: "Sales Progress",
-      icon: PresentationChartLineIcon,
+      icon: FolderIcon,
+      section: "main",
     },
     {
       to: `/dashboard/${id}/dashboard`,
       label: "Dashboard",
       icon: HomeIcon,
+      section: "main",
+    },
+    {
+      to: `/dashboard/${id}/build-progress`,
+      label: "Build Progress",
+      icon: ChartBarIcon,
+      section: "project",
+    },
+    {
+      to: `/dashboard/${id}/sales-progress`,
+      label: "Sales Progress",
+      icon: PresentationChartLineIcon,
+      section: "project",
+    },
+    {
+      to: `/dashboard/${id}/material-tracking`,
+      label: "Materials",
+      icon: TruckIcon,
+      section: "project",
     },
     {
       to: `/dashboard/${id}/documents`,
       label: "Documents",
       icon: DocumentIcon,
-    },
-    {
-      to: `/dashboard/${id}/material-tracking`,
-      label: "Material Tracking",
-      icon: TruckIcon,
+      section: "resources",
     },
     {
       to: `/dashboard/${id}/request-buyers`,
-      label: "Buyer Request",
+      label: "Buyers",
       icon: UserGroupIcon,
+      section: "resources",
     },
     {
       to: `/dashboard/${id}/settings`,
       label: "Settings",
       icon: Cog6ToothIcon,
+      section: "settings",
     },
   ];
 
+  const categoryMap = {
+    CNST: "Construction",
+    GD: "Goods",
+    SRV: "Services",
+    SRVTGD: "Services + Goods",
+  };
+
+  const getInitials = (name) => {
+    return name
+      .split(" ")
+      .map((n) => n[0])
+      .join("")
+      .toUpperCase()
+      .slice(0, 2);
+  };
+
+  const mainLinks = navLinks.filter((link) => link.section === "main");
+  const projectLinks = navLinks.filter((link) => link.section === "project");
+  const resourceLinks = navLinks.filter((link) => link.section === "resources");
+  const settingsLinks = navLinks.filter((link) => link.section === "settings");
+
   return (
     <>
+      {/* Mobile Overlay */}
+      {isSidebarOpen && (
+        <div
+          className="fixed inset-0 bg-black/40 z-40 md:hidden animate-fade-in"
+          onClick={() => setIsSidebarOpen(false)}
+        />
+      )}
+
+      {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 w-64 bg-[#1A1A1A] p-6 flex flex-col z-50 transform ${
+        className={`fixed inset-y-0 left-0 w-72 bg-builderSync-dark border-r border-builderSync-border/30 flex flex-col z-50 transform ${
           isSidebarOpen ? "translate-x-0" : "-translate-x-full"
-        } md:translate-x-0 transition-transform duration-300 ease-in-out font-inter`}
+        } md:translate-x-0 transition-transform duration-300 ease-out font-inter`}
       >
-        <div className="mb-8">
-          <div className="flex items-center mb-2">
-            {companyImage ? (
-              <img
-                src={companyImage}
-                alt="Company logo"
-                className="w-8 h-8 rounded-md object-cover mr-3"
-                onError={handleCompanyImageError}
-              />
-            ) : (
-              <div className="w-8 h-8 rounded-md bg-[#444444] flex items-center justify-center text-sm font-semibold text-[#E0E0E0] mr-3">
-                BV
-              </div>
-            )}
-            <h1 className="text-xl font-bold text-[#E0E0E0] truncate">
-              {project ? project.name : "Project"}
-            </h1>
+        {/* Header */}
+        <div className="px-6 pt-8 pb-6 border-b border-builderSync-border/30">
+          <div className="flex items-center justify-between mb-6">
+            <div className="flex items-center gap-3 flex-1 min-w-0">
+              {companyImage ? (
+                <img
+                  src={companyImage}
+                  alt="Company"
+                  className="w-9 h-9 rounded-lg object-cover flex-shrink-0"
+                  onError={handleCompanyImageError}
+                />
+              ) : (
+                <div className="w-9 h-9 rounded-lg bg-builderSync-accent flex items-center justify-center text-xs font-bold text-builderSync-dark flex-shrink-0">
+                  {getInitials(companyName)}
+                </div>
+              )}
+              <span className="text-base font-semibold text-builderSync-text truncate">
+                {companyName}
+              </span>
+            </div>
+
+            <button
+              className="md:hidden p-1.5 rounded-md hover:bg-builderSync-card transition-colors"
+              onClick={() => setIsSidebarOpen(false)}
+              aria-label="Close sidebar"
+            >
+              <XMarkIcon className="w-5 h-5 text-builderSync-text/60" />
+            </button>
           </div>
 
+          {/* Current Project */}
           {project && (
-            <p className="text-sm text-[#B0B0B0] ml-11">
-              {project.category === "CNST"
-                ? "Construction"
-                : project.category === "GD"
-                ? "Goods"
-                : project.category === "SRV"
-                ? "Services"
-                : "Services Related to Goods"}
-            </p>
+            <div className="group cursor-pointer">
+              <div className="flex items-center gap-2.5 p-3 rounded-lg bg-builderSync-card/30 hover:bg-builderSync-card/50 border border-builderSync-border/20 hover:border-builderSync-border/40 transition-all duration-200">
+                <div className="w-8 h-8 rounded-md bg-builderSync-accent/10 flex items-center justify-center flex-shrink-0">
+                  {project.model3DUrl ? (
+                    <CubeIcon className="w-4 h-4 text-builderSync-accent" />
+                  ) : (
+                    <BuildingOfficeIcon className="w-4 h-4 text-builderSync-accent" />
+                  )}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs text-builderSync-text/40 mb-0.5 font-medium">
+                    Active Project
+                  </p>
+                  <p className="text-sm font-semibold text-builderSync-text truncate">
+                    {project.name}
+                  </p>
+                </div>
+                <ChevronRightIcon className="w-4 h-4 text-builderSync-text/30 group-hover:text-builderSync-text/50 transition-colors flex-shrink-0" />
+              </div>
+            </div>
           )}
-
-          <button
-            className="md:hidden absolute top-6 right-6 text-[#B0B0B0] hover:text-[#E0E0E0]"
-            onClick={() => setIsSidebarOpen(false)}
-            aria-label="Close sidebar"
-          >
-            <svg
-              className="w-6 h-6"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
-          </button>
         </div>
 
-        <nav className="flex-1" aria-label="Project navigation">
-          {navLinks.map((link, index) => {
-            const Icon = link.icon;
-            return (
-              <Link
-                key={link.to}
-                to={link.to}
-                className={`flex items-center gap-2 py-2 px-4 rounded-md mb-2 font-semibold transition animate-slide-in ${
-                  location.pathname === link.to
-                    ? "text-[#E0E0E0] bg-[#A0A0A0]/20"
-                    : "text-[#B0B0B0] hover:text-[#E0E0E0] hover:bg-[#2A2A2A]"
-                }`}
-                onClick={() => setIsSidebarOpen(false)}
-                style={{ animationDelay: `${index * 100}ms` }}
-              >
-                <Icon className="w-5 h-5" />
-                {link.label}
-              </Link>
-            );
-          })}
+        {/* Navigation */}
+        <nav className="flex-1 overflow-y-auto px-4 py-6" aria-label="Main navigation">
+          <div className="space-y-8">
+            {/* Main Section */}
+            <div className="space-y-1">
+              {mainLinks.map((link) => {
+                const Icon = link.icon;
+                const isActive = location.pathname === link.to;
+                return (
+                  <Link
+                    key={link.to}
+                    to={link.to}
+                    className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 group ${
+                      isActive
+                        ? "bg-builderSync-accent text-builderSync-dark font-medium"
+                        : "text-builderSync-text/60 hover:text-builderSync-text hover:bg-builderSync-card/40 font-normal"
+                    }`}
+                    onClick={() => setIsSidebarOpen(false)}
+                  >
+                    <Icon className={`w-5 h-5 flex-shrink-0 ${
+                      isActive ? "" : "group-hover:scale-105 transition-transform"
+                    }`} />
+                    <span className="text-sm">{link.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+
+            {/* Project Section */}
+            {projectLinks.length > 0 && (
+              <div className="space-y-1">
+                <h3 className="px-3 text-[11px] font-semibold text-builderSync-text/40 uppercase tracking-wider mb-2">
+                  Project
+                </h3>
+                {projectLinks.map((link) => {
+                  const Icon = link.icon;
+                  const isActive = location.pathname === link.to;
+                  return (
+                    <Link
+                      key={link.to}
+                      to={link.to}
+                      className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 group ${
+                        isActive
+                          ? "bg-builderSync-accent text-builderSync-dark font-medium"
+                          : "text-builderSync-text/60 hover:text-builderSync-text hover:bg-builderSync-card/40 font-normal"
+                      }`}
+                      onClick={() => setIsSidebarOpen(false)}
+                    >
+                      <Icon className={`w-5 h-5 flex-shrink-0 ${
+                        isActive ? "" : "group-hover:scale-105 transition-transform"
+                      }`} />
+                      <span className="text-sm">{link.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Resources Section */}
+            {resourceLinks.length > 0 && (
+              <div className="space-y-1">
+                <h3 className="px-3 text-[11px] font-semibold text-builderSync-text/40 uppercase tracking-wider mb-2">
+                  Resources
+                </h3>
+                {resourceLinks.map((link) => {
+                  const Icon = link.icon;
+                  const isActive = location.pathname === link.to;
+                  return (
+                    <Link
+                      key={link.to}
+                      to={link.to}
+                      className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 group ${
+                        isActive
+                          ? "bg-builderSync-accent text-builderSync-dark font-medium"
+                          : "text-builderSync-text/60 hover:text-builderSync-text hover:bg-builderSync-card/40 font-normal"
+                      }`}
+                      onClick={() => setIsSidebarOpen(false)}
+                    >
+                      <Icon className={`w-5 h-5 flex-shrink-0 ${
+                        isActive ? "" : "group-hover:scale-105 transition-transform"
+                      }`} />
+                      <span className="text-sm">{link.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Settings Section */}
+            {settingsLinks.length > 0 && (
+              <div className="space-y-1">
+                {settingsLinks.map((link) => {
+                  const Icon = link.icon;
+                  const isActive = location.pathname === link.to;
+                  return (
+                    <Link
+                      key={link.to}
+                      to={link.to}
+                      className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 group ${
+                        isActive
+                          ? "bg-builderSync-accent text-builderSync-dark font-medium"
+                          : "text-builderSync-text/60 hover:text-builderSync-text hover:bg-builderSync-card/40 font-normal"
+                      }`}
+                      onClick={() => setIsSidebarOpen(false)}
+                    >
+                      <Icon className={`w-5 h-5 flex-shrink-0 ${
+                        isActive ? "" : "group-hover:scale-105 transition-transform"
+                      }`} />
+                      <span className="text-sm">{link.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </nav>
 
-        <div className="relative mt-auto">
+        {/* User Profile */}
+        <div className="relative px-4 py-4 border-t border-builderSync-border/30">
           <button
             onClick={() => setIsPopoverOpen(!isPopoverOpen)}
-            className="flex items-center gap-2 w-full py-2 px-4 text-[#B0B0B0] rounded-md font-semibold hover:bg-[#2A2A2A] hover:text-[#E0E0E0] transition animate-slide-in"
-            aria-label={`User menu for ${userName}`}
+            className="flex items-center gap-3 w-full px-3 py-2.5 rounded-lg hover:bg-builderSync-card/40 transition-all duration-200"
+            aria-label="User menu"
           >
             {profileImage ? (
               <img
                 src={profileImage}
-                alt={`${userName}'s profile`}
-                className="w-8 h-8 rounded-md object-cover"
+                alt={userName}
+                className="w-8 h-8 rounded-lg object-cover flex-shrink-0"
                 onError={handleImageError}
               />
             ) : (
-              <div className="w-8 h-8 rounded-md bg-[#444444] flex items-center justify-center text-sm font-semibold text-[#E0E0E0]">
-                {userName
-                  .split(" ")
-                  .map((n) => n[0])
-                  .join("")
-                  .toUpperCase()
-                  .slice(0, 2)}
+              <div className="w-8 h-8 rounded-lg bg-builderSync-accent flex items-center justify-center text-xs font-bold text-builderSync-dark flex-shrink-0">
+                {getInitials(userName)}
               </div>
             )}
-            <span>{userName}</span>
+            <div className="flex-1 text-left min-w-0">
+              <p className="text-sm font-medium text-builderSync-text truncate">
+                {userName}
+              </p>
+            </div>
+            <ChevronRightIcon className={`w-4 h-4 text-builderSync-text/30 transition-transform duration-200 flex-shrink-0 ${
+              isPopoverOpen ? "rotate-90" : ""
+            }`} />
           </button>
+
+          {/* User Menu Popover */}
           {isPopoverOpen && (
             <div
               ref={popoverRef}
-              className="absolute bottom-16 left-4 w-48 bg-[#2A2A2A] border border-[#444444] rounded-md shadow-lg animate-fade-in"
+              className="absolute bottom-full left-4 right-4 mb-2 bg-builderSync-card border border-builderSync-border/50 rounded-lg shadow-xl overflow-hidden animate-slide-in"
             >
               <Link
-                to="/settings"
-                className="block px-4 py-2 text-[#B0B0B0] hover:bg-[#3A3A3A] hover:text-[#E0E0E0] transition"
+                to="/profile"
+                className="flex items-center gap-3 px-4 py-3 text-sm text-builderSync-text hover:bg-builderSync-dark/30 transition-colors"
                 onClick={() => {
                   setIsPopoverOpen(false);
                   setIsSidebarOpen(false);
                 }}
               >
-                Settings
+                <UserGroupIcon className="w-4 h-4" />
+                <span>Profile</span>
               </Link>
               <button
                 onClick={handleLogout}
-                className="block w-full text-left px-4 py-2 text-[#B0B0B0] hover:bg-[#3A3A3A] hover:text-[#E0E0E0] transition"
+                className="flex items-center gap-3 w-full px-4 py-3 text-sm text-builderSync-text hover:bg-builderSync-dark/30 transition-colors border-t border-builderSync-border/30"
               >
-                Logout
+                <ArrowRightOnRectangleIcon className="w-4 h-4" />
+                <span>Logout</span>
               </button>
             </div>
           )}
         </div>
       </aside>
 
+      {/* Mobile Menu Button */}
       {!isSidebarOpen && (
         <button
-          className="fixed top-4 left-4 md:hidden z-50 text-[#B0B0B0] hover:text-[#E0E0E0] p-2 rounded-md bg-[#2A2A2A] hover:bg-[#3A3A3A] transition"
+          className="fixed top-6 left-6 md:hidden z-50 w-11 h-11 rounded-lg bg-builderSync-card border border-builderSync-border/50 hover:border-builderSync-accent/50 flex items-center justify-center text-builderSync-text shadow-lg transition-all duration-200"
           onClick={() => setIsSidebarOpen(true)}
-          aria-label="Open sidebar"
+          aria-label="Open menu"
         >
-          <svg
-            className="w-6 h-6"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth="2"
-              d="M4 6h16M4 12h16M4 18h16"
-            />
-          </svg>
+          <Bars3Icon className="w-5 h-5" />
         </button>
       )}
     </>

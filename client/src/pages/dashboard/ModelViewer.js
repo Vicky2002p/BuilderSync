@@ -186,7 +186,7 @@ function RainParticles({ modelSize, count = 160, rainTexture }) {
         dropData[i].x + Math.sin(dropData[i].sway + dropData[i].y * 0.3) * 0.09;
       mesh.position.y = dropData[i].y;
       mesh.position.z = dropData[i].z;
-      
+
       // When rain reaches ground, reset to cloud height
       if (dropData[i].y < -modelSize.y * 0.5) {
         // Reset to a random cloud position horizontally
@@ -311,15 +311,15 @@ function ThunderstormEffect({ modelSize }) {
 function getSunMoonPosition(modelSize, camera, isDay) {
   // Calculate view frustum width based on camera position and FOV
   const distance = camera.position.length() * 0.8;
-  const vFov = camera.fov * Math.PI / 180;
+  const vFov = (camera.fov * Math.PI) / 180;
   const viewHeight = 2 * Math.tan(vFov / 2) * distance;
   const viewWidth = viewHeight * camera.aspect;
-  
+
   // Top right position (with slight margins)
   return [
-    viewWidth * 0.35,                // X: 35% from center toward right
-    viewHeight * 0.35,               // Y: 35% from center toward top
-    -distance * 0.95                 // Z: slightly in front of the camera's view plane
+    viewWidth * 0.35, // X: 35% from center toward right
+    viewHeight * 0.35, // Y: 35% from center toward top
+    -distance * 0.95, // Z: slightly in front of the camera's view plane
   ];
 }
 
@@ -392,11 +392,14 @@ function NightStars({ modelSize }) {
   return stars;
 }
 
-// WEATHER EFFECTS COMPONENT
-const WeatherEffect = ({ condition, modelSize, isDay = true, isModelLoaded }) => {
+// WEATHER EFFECTS COMPONENT - REMOVE SUN/MOON FROM HERE
+const WeatherEffect = ({
+  condition,
+  modelSize,
+  isDay = true,
+  isModelLoaded,
+}) => {
   const { scene, camera } = useThree();
-  const sunTexture = useMemo(() => makeSunTexture(256), []);
-  const moonTexture = useMemo(() => makeMoonTexture(256), []);
   const rainTexture = useMemo(() => makeRainTexture({}), []);
   const snowTexture = useMemo(() => makeSnowTexture({}), []);
 
@@ -418,53 +421,14 @@ const WeatherEffect = ({ condition, modelSize, isDay = true, isModelLoaded }) =>
   const isCloudy = c.includes("cloudy") || c.includes("overcast");
   const isThunder = c.includes("thunder") || c.includes("storm");
 
-  const SunMoonAtCorner = () => {
-    const [position, setPosition] = useState([0, 0, 0]);
-    
-    useFrame(() => {
-      // Calculate position in every frame to adapt to camera changes
-      const distance = camera.position.length() * 0.8;
-      const vFov = camera.fov * Math.PI / 180;
-      const viewHeight = 2 * Math.tan(vFov / 2) * distance;
-      const viewWidth = viewHeight * camera.aspect;
-      
-      // Top right position
-      setPosition([
-        viewWidth * 0.60,
-        viewHeight * 0.85,
-        -distance * 0.95
-      ]);
-    });
-
-    return isDay ? (
-      <EnhancedSun pos={position} />
-    ) : (
-      <Billboard position={position}>
-        <mesh>
-          <planeGeometry args={[8, 8]} />
-          <meshBasicMaterial
-            map={moonTexture}
-            transparent
-            opacity={0.91}
-            depthWrite={false}
-          />
-        </mesh>
-      </Billboard>
-    );
-  };
-
-  // Get the position for calculation with clouds
+  // Calculate sun/moon position for clouds only
   const sunMoonPos = useMemo(() => {
     const distance = camera.position.length() * 0.8;
-    const vFov = camera.fov * Math.PI / 180;
+    const vFov = (camera.fov * Math.PI) / 180;
     const viewHeight = 2 * Math.tan(vFov / 2) * distance;
     const viewWidth = viewHeight * camera.aspect;
-    
-    return [
-      viewWidth * 0.35,
-      viewHeight * 0.35,
-      -distance * 0.95
-    ];
+
+    return [viewWidth * 0.35, viewHeight * 0.35, -distance * 0.95];
   }, [camera, modelSize]);
 
   const clouds = useMemo(() => {
@@ -511,10 +475,17 @@ const WeatherEffect = ({ condition, modelSize, isDay = true, isModelLoaded }) =>
           );
         })
       : [];
-  }, [c, modelSize, isDay, isRain, isSnow, isPartly, isCloudy, sunMoonPos, camera]);
-
-  const sunMoon =
-  (isSunny || isPartly) && isModelLoaded ? <SunMoonAtCorner /> : null;
+  }, [
+    c,
+    modelSize,
+    isDay,
+    isRain,
+    isSnow,
+    isPartly,
+    isCloudy,
+    sunMoonPos,
+    camera,
+  ]);
 
   const fog = isFog ? (
     <Billboard position={[0, modelSize.y * 0.18, 0]}>
@@ -532,6 +503,7 @@ const WeatherEffect = ({ condition, modelSize, isDay = true, isModelLoaded }) =>
     </Billboard>
   ) : null;
 
+  // REMOVED SUN/MOON FROM HERE - it will be rendered in BuildProgress
   return (
     <group>
       {clouds}
@@ -543,7 +515,6 @@ const WeatherEffect = ({ condition, modelSize, isDay = true, isModelLoaded }) =>
         <SnowParticles modelSize={modelSize} snowTexture={snowTexture} />
       )}
       {fog}
-      {sunMoon}
     </group>
   );
 };
@@ -699,6 +670,7 @@ const ModelViewer = ({ url, floors, onFloorSelect, weather, isDay = true }) => {
   const [canvasStyle, setCanvasStyle] = useState({
     width: "100%",
     height: "100vh",
+    background: "transparent",
   });
 
   useEffect(() => {
@@ -708,12 +680,14 @@ const ModelViewer = ({ url, floors, onFloorSelect, weather, isDay = true }) => {
           width: "calc(100% - 256px)",
           height: "100vh",
           marginLeft: "256px",
+          background: "transparent",
         });
       } else {
         setCanvasStyle({
           width: "100%",
           height: "100vh",
           marginLeft: "0",
+          background: "transparent",
         });
       }
     };
@@ -726,7 +700,10 @@ const ModelViewer = ({ url, floors, onFloorSelect, weather, isDay = true }) => {
     <Canvas
       style={canvasStyle}
       camera={{ fov: 45, near: 0.1, far: 2000 }}
-      gl={{ antialias: true }}
+      gl={{ 
+        antialias: true,
+        alpha: true, // Enable transparency
+      }}
     >
       <OrbitControls
         ref={controlsRef}

@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from "react";
+import React from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { getProjectById, getFloors } from "../../utils/api";
 import toast from "react-hot-toast";
@@ -7,6 +8,11 @@ import FloorDetailsModal from "./FloorDetailsModal";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import timezone from "dayjs/plugin/timezone";
+import {
+  MapPinIcon,
+  CalendarIcon,
+  ClockIcon,
+} from "@heroicons/react/24/outline";
 
 // Weather icons
 import {
@@ -32,10 +38,44 @@ import {
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
-// Fallback timezone and coordinate mapping for known cities
+// Expanded fallback timezone and coordinate mapping for known cities
 const CITY_MAP = {
+  // North America
   Ahmedabad: { timezone: "Asia/Kolkata", lat: 23.03, lon: 72.58 },
   Windsor: { timezone: "America/Toronto", lat: 42.31, lon: -83.04 },
+  "San Francisco": {
+    timezone: "America/Los_Angeles",
+    lat: 37.7749,
+    lon: -122.4194,
+  },
+  "New York": { timezone: "America/New_York", lat: 40.7128, lon: -74.006 },
+  "Los Angeles": {
+    timezone: "America/Los_Angeles",
+    lat: 34.0522,
+    lon: -118.2437,
+  },
+  Chicago: { timezone: "America/Chicago", lat: 41.8781, lon: -87.6298 },
+  Toronto: { timezone: "America/Toronto", lat: 43.6532, lon: -79.3832 },
+  Vancouver: { timezone: "America/Vancouver", lat: 49.2827, lon: -123.1207 },
+
+  // Europe
+  London: { timezone: "Europe/London", lat: 51.5074, lon: -0.1278 },
+  Paris: { timezone: "Europe/Paris", lat: 48.8566, lon: 2.3522 },
+  Berlin: { timezone: "Europe/Berlin", lat: 52.52, lon: 13.405 },
+  Madrid: { timezone: "Europe/Madrid", lat: 40.4168, lon: -3.7038 },
+  Rome: { timezone: "Europe/Rome", lat: 41.9028, lon: 12.4964 },
+
+  // Asia
+  Mumbai: { timezone: "Asia/Kolkata", lat: 19.076, lon: 72.8777 },
+  Delhi: { timezone: "Asia/Kolkata", lat: 28.7041, lon: 77.1025 },
+  Bangalore: { timezone: "Asia/Kolkata", lat: 12.9716, lon: 77.5946 },
+  Tokyo: { timezone: "Asia/Tokyo", lat: 35.6762, lon: 139.6503 },
+  Singapore: { timezone: "Asia/Singapore", lat: 1.3521, lon: 103.8198 },
+  Dubai: { timezone: "Asia/Dubai", lat: 25.2048, lon: 55.2708 },
+
+  // Australia
+  Sydney: { timezone: "Australia/Sydney", lat: -33.8688, lon: 151.2093 },
+  Melbourne: { timezone: "Australia/Melbourne", lat: -37.8136, lon: 144.9631 },
 };
 
 function getSkyGradient(condition, isDay) {
@@ -65,321 +105,29 @@ function getSkyGradient(condition, isDay) {
     : "linear-gradient(180deg, #20233a 0%, #71799e 100%)";
 }
 
-// Ultra-realistic Rain Animation with depth, streaks and ripples
-const RainAnimation = ({ intensity = "normal" }) => {
-  // Create more drops for heavy rain
-  const dropCount = intensity === "heavy" ? 45 : 25;
-  const splashCount = intensity === "heavy" ? 12 : 6;
-
-  return (
-    <div className="absolute inset-0 overflow-hidden pointer-events-none">
-      {/* Rain layer with depth effect */}
-      {Array.from({ length: 3 }).map((_, layerIndex) => {
-        // Front layers have faster, larger drops
-        const layerDepth = 1 - layerIndex * 0.3; // 1, 0.7, 0.4
-        const layerSpeed = 0.3 + 0.2 * (3 - layerIndex); // Faster for foreground
-        const dropSize = layerDepth * 0.8;
-        const dropCount =
-          intensity === "heavy"
-            ? Math.floor(25 * layerDepth)
-            : Math.floor(15 * layerDepth);
-
-        return Array.from({ length: dropCount }).map((_, i) => {
-          const duration = Math.random() * 0.4 + layerSpeed;
-          const delay = Math.random() * 1.2;
-          const angle = Math.random() * 5 + (intensity === "heavy" ? 15 : 10);
-          const width = Math.random() * 0.5 + dropSize * 0.3;
-          const height = Math.random() * 8 + dropSize * 8;
-          const leftPos = Math.random() * 100;
-
-          return (
-            <div
-              key={`layer-${layerIndex}-drop-${i}`}
-              className="absolute"
-              style={{
-                width: `${width}px`,
-                height: `${height}px`,
-                left: `${leftPos}%`,
-                top: `-10px`,
-                opacity: Math.random() * 0.3 + 0.5 * layerDepth,
-                background: `linear-gradient(to bottom, 
-                  rgba(${220 + layerIndex * 10}, ${
-                  240 + layerIndex * 5
-                }, 255, 0.05), 
-                  rgba(${220 + layerIndex * 10}, ${
-                  240 + layerIndex * 5
-                }, 255, ${0.5 * layerDepth})
-                )`,
-                borderRadius: "0 0 1px 1px",
-                boxShadow: `0 0 ${layerDepth}px rgba(255, 255, 255, ${
-                  0.3 * layerDepth
-                })`,
-                animation: `rain-${layerIndex}-${i} ${duration}s linear ${delay}s infinite`,
-                zIndex: 10 - layerIndex, // Front layer on top
-              }}
-            >
-              <style>
-                {`
-                  @keyframes rain-${layerIndex}-${i} {
-                    0% { 
-                      transform: translateY(0) rotate(${angle}deg) scaleY(1); 
-                      opacity: 0;
-                    }
-                    5% {
-                      opacity: ${0.5 * layerDepth};
-                    }
-                    90% { 
-                      opacity: ${0.7 * layerDepth};
-                    }
-                    100% { 
-                      transform: translateY(${
-                        100 + Math.random() * 20
-                      }px) rotate(${angle}deg) scaleY(${
-                  1 + (intensity === "heavy" ? 0.5 : 0.3)
-                }); 
-                      opacity: 0;
-                    }
-                  }
-                `}
-              </style>
-            </div>
-          );
-        });
-      })}
-
-      {/* Splash effect with ripples */}
-      {Array.from({ length: splashCount }).map((_, i) => {
-        const delay = Math.random() * 2;
-        const duration = Math.random() * 0.4 + 0.4;
-        const left = Math.random() * 100;
-        const bottom = Math.random() * 20;
-        const size = Math.random() * 3 + 2;
-
-        return (
-          <div
-            key={`splash-${i}`}
-            className="absolute"
-            style={{
-              width: `${size}px`,
-              height: `${size}px`,
-              left: `${left}%`,
-              bottom: `${bottom}%`,
-              borderRadius: "50%",
-              background: "rgba(255, 255, 255, 0)",
-              boxShadow: "0 0 0 0 rgba(255, 255, 255, 0)",
-              animation: `splash-${i} ${duration}s linear ${delay}s infinite`,
-            }}
-          >
-            <style>
-              {`
-                @keyframes splash-${i} {
-                  0% { 
-                    transform: scale(0.1);
-                    opacity: 0;
-                    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0);
-                    background: rgba(255, 255, 255, 0);
-                  }
-                  10% { 
-                    transform: scale(0.1);
-                    opacity: 1;
-                    background: rgba(255, 255, 255, 0.8);
-                  }
-                  30% {
-                    background: rgba(255, 255, 255, 0.6);
-                  }
-                  70% {
-                    transform: scale(3);
-                    opacity: 0.5;
-                    background: rgba(255, 255, 255, 0.2);
-                  }
-                  100% { 
-                    transform: scale(4);
-                    opacity: 0;
-                    box-shadow: 0 0 3px 1px rgba(255, 255, 255, 0);
-                    background: rgba(255, 255, 255, 0);
-                  }
-                }
-              `}
-            </style>
-          </div>
-        );
-      })}
-
-      {/* Mist overlay for heavy rain */}
-      {intensity === "heavy" && (
-        <div
-          className="absolute inset-0"
-          style={{
-            background:
-              "linear-gradient(to bottom, rgba(255, 255, 255, 0.05), rgba(200, 225, 255, 0.1))",
-            animation: "rain-mist 4s ease-in-out infinite alternate",
-          }}
-        >
-          <style>
-            {`
-              @keyframes rain-mist {
-                0% { opacity: 0.3; }
-                100% { opacity: 0.5; }
-              }
-            `}
-          </style>
-        </div>
-      )}
-    </div>
-  );
-};
-
-// Enhanced Snow Animation with realistic flakes and depth
-const SnowAnimation = () => {
-  // Create different snow layers for depth effect
-  return (
-    <div className="absolute inset-0 overflow-hidden pointer-events-none">
-      {/* Snow overlay for atmosphere */}
-      <div
-        className="absolute inset-0"
-        style={{
-          background:
-            "linear-gradient(to bottom, rgba(255, 255, 255, 0.03), rgba(220, 240, 255, 0.07))",
-          animation: "snow-overlay 8s ease-in-out infinite alternate",
-        }}
-      >
-        <style>
-          {`
-            @keyframes snow-overlay {
-              0% { opacity: 0.5; }
-              100% { opacity: 0.8; }
-            }
-          `}
-        </style>
-      </div>
-
-      {/* Generate multiple layers of snow for depth effect */}
-      {Array.from({ length: 3 }).map((_, layerIndex) => {
-        const depth = 1 - layerIndex * 0.3; // 1, 0.7, 0.4
-        const count = Math.floor(12 * depth);
-        const duration = 3 + layerIndex * 2; // Deeper layers fall slower
-
-        return Array.from({ length: count }).map((_, i) => {
-          const size = (Math.random() * 3 + 2) * depth;
-          const delay = Math.random() * 5;
-          const opacity = Math.random() * 0.3 + 0.7 * depth;
-          const sway = 25 + layerIndex * 15; // Deeper layers sway more
-          const rotateSpeed = Math.random() > 0.5 ? 1 : -1; // Random rotation direction
-
-          // Generate a unique snowflake shape
-          const rays = 6 + Math.floor(Math.random() * 3); // 6-8 rays per snowflake
-          const rayLength = Math.random() * 0.5 + 0.5; // Vary ray length
-
-          return (
-            <div
-              key={`snow-${layerIndex}-${i}`}
-              className="absolute"
-              style={{
-                width: `${size}px`,
-                height: `${size}px`,
-                left: `${Math.random() * 100}%`,
-                top: `-${size}px`,
-                opacity,
-                background: `radial-gradient(circle at center, 
-                  rgba(255, 255, 255, ${0.9 * depth}) 0%, 
-                  rgba(240, 245, 255, ${0.5 * depth}) 60%, 
-                  rgba(240, 245, 255, 0) 100%)`,
-                boxShadow: `0 0 ${3 * depth}px ${depth}px rgba(255, 255, 255, ${
-                  0.3 * depth
-                })`,
-                borderRadius: "50%",
-                animation: `snowfall-${layerIndex}-${i} ${
-                  duration + Math.random()
-                }s ease-in-out ${delay}s infinite`,
-                zIndex: 10 - layerIndex, // Keep foreground on top
-              }}
-            >
-              <style>
-                {`
-                  @keyframes snowfall-${layerIndex}-${i} {
-                    0% { 
-                      transform: translateY(0) rotate(0deg) scale(0.8);
-                      opacity: 0;
-                    }
-                    10% {
-                      opacity: ${opacity};
-                      transform: translateY(${10 * depth}px) 
-                                 translateX(${Math.random() * 10 - 5}px) 
-                                 rotate(${45 * rotateSpeed}deg) 
-                                 scale(1);
-                    }
-                    25% { 
-                      transform: translateY(${25 * depth}px) 
-                                 translateX(${-sway / 2 + Math.random() * 10}px)
-                                 rotate(${90 * rotateSpeed}deg) 
-                                 scale(${0.9 + Math.random() * 0.2}); 
-                      opacity: ${opacity};
-                    }
-                    50% { 
-                      transform: translateY(${50 * depth}px) 
-                                 translateX(${sway / 2 + Math.random() * 10}px)
-                                 rotate(${180 * rotateSpeed}deg) 
-                                 scale(${0.8 + Math.random() * 0.4}); 
-                      opacity: ${opacity * 0.9};
-                    }
-                    75% { 
-                      transform: translateY(${75 * depth}px) 
-                                 translateX(${-sway + Math.random() * 10}px)
-                                 rotate(${270 * rotateSpeed}deg) 
-                                 scale(${0.9 + Math.random() * 0.2}); 
-                      opacity: ${opacity * 0.8};
-                    }
-                    95% {
-                      opacity: ${opacity * 0.7};
-                    }
-                    100% { 
-                      transform: translateY(110px) 
-                                 translateX(${sway + Math.random() * 10}px)
-                                 rotate(${360 * rotateSpeed}deg) 
-                                 scale(${0.7 + Math.random() * 0.3}); 
-                      opacity: 0;
-                    }
-                  }
-                `}
-              </style>
-            </div>
-          );
-        });
-      })}
-    </div>
-  );
-};
-
-// Enhanced Thunderstorm Animation (continued)
+// Thunderstorm Animation
 const ThunderstormAnimation = () => {
   return (
     <div className="absolute inset-0 overflow-hidden pointer-events-none">
       <RainAnimation intensity="heavy" />
 
-      {/* Lightning bolt streaks */}
       {Array.from({ length: 3 }).map((_, i) => {
         const delay = i * 4 + Math.random() * 5;
         const width = 25 + Math.random() * 15;
         const left = 20 + Math.random() * 55;
-        const brightness = Math.random() * 30 + 70; // Random brightness
+        const brightness = Math.random() * 30 + 70;
 
-        // Create SVG lightning paths for more realistic bolts
         const generateLightningPath = () => {
-          let path = `M${50 + Math.random() * 10 - 5},0 `; // Start at top with slight variation
-
-          // Generate 3-5 random zigs and zags
+          let path = `M${50 + Math.random() * 10 - 5},0 `;
           const segments = 3 + Math.floor(Math.random() * 3);
           const segmentHeight = 100 / segments;
 
-          for (let i = 1; i < segments; i++) {
-            const y = i * segmentHeight;
-            const xOffset = 25 - Math.random() * 50; // Random zigzag
+          for (let j = 1; j < segments; j++) {
+            const y = j * segmentHeight;
+            const xOffset = 25 - Math.random() * 50;
             path += `L${50 + xOffset},${y} `;
           }
-
-          // End at bottom with variation
           path += `L${40 + Math.random() * 20},100`;
-
           return path;
         };
 
@@ -417,9 +165,6 @@ const ThunderstormAnimation = () => {
                 fill="none"
                 strokeLinecap="round"
                 strokeDasharray="1, 10"
-                style={{
-                  animation: `lightning-glow-${i} 0.2s ease-out ${delay}s infinite`,
-                }}
               />
               <path
                 d={lightningPath}
@@ -432,33 +177,12 @@ const ThunderstormAnimation = () => {
             <style>
               {`
                 @keyframes lightning-flash-${i} {
-                  0%, 98%, 100% { 
-                    opacity: 0;
-                  }
-                  ${98.2 + Math.random() * 0.3}% { 
-                    opacity: 1;
-                  }
-                  ${98.3 + Math.random() * 0.4}% { 
-                    opacity: 0.3;
-                  }
-                  ${98.4 + Math.random() * 0.2}% { 
-                    opacity: 0.8;
-                  }
-                  ${98.6 + Math.random() * 0.3}% { 
-                    opacity: 0.2;
-                  }
-                  ${98.8 + Math.random() * 0.2}% { 
-                    opacity: 0.1;
-                  }
-                }
-                
-                @keyframes lightning-glow-${i} {
-                  0%, 100% { 
-                    stroke-dashoffset: 0;
-                  }
-                  50% { 
-                    stroke-dashoffset: 10;
-                  }
+                  0%, 98%, 100% { opacity: 0; }
+                  ${98.2 + Math.random() * 0.3}% { opacity: 1; }
+                  ${98.3 + Math.random() * 0.4}% { opacity: 0.3; }
+                  ${98.4 + Math.random() * 0.2}% { opacity: 0.8; }
+                  ${98.6 + Math.random() * 0.3}% { opacity: 0.2; }
+                  ${98.8 + Math.random() * 0.2}% { opacity: 0.1; }
                 }
               `}
             </style>
@@ -466,7 +190,6 @@ const ThunderstormAnimation = () => {
         );
       })}
 
-      {/* Full screen flash effect */}
       <div
         className="absolute inset-0"
         style={{
@@ -478,18 +201,13 @@ const ThunderstormAnimation = () => {
         <style>
           {`
             @keyframes thunder-ambient {
-              0%, 80%, 100% { 
-                opacity: 0; 
-              }
-              85%, 95% { 
-                opacity: 0.2; 
-              }
+              0%, 80%, 100% { opacity: 0; }
+              85%, 95% { opacity: 0.2; }
             }
           `}
         </style>
       </div>
 
-      {/* Bright flash overlay */}
       <div
         className="absolute inset-0"
         style={{
@@ -500,12 +218,8 @@ const ThunderstormAnimation = () => {
         <style>
           {`
             @keyframes thunder-flash {
-              0%, 96%, 98%, 100% { 
-                background: rgba(255, 255, 220, 0);
-              }
-              96.5%, 97.5% { 
-                background: rgba(255, 255, 220, 0.3);
-              }
+              0%, 96%, 98%, 100% { background: rgba(255, 255, 220, 0); }
+              96.5%, 97.5% { background: rgba(255, 255, 220, 0.3); }
             }
           `}
         </style>
@@ -514,11 +228,10 @@ const ThunderstormAnimation = () => {
   );
 };
 
-// Enhanced Fog Animation with volumetric fog simulation
+// Fog Animation
 const FogAnimation = () => {
   return (
     <div className="absolute inset-0 overflow-hidden pointer-events-none">
-      {/* Volumetric fog layers */}
       {Array.from({ length: 5 }).map((_, i) => {
         const duration = Math.random() * 25 + 40;
         const delay = i * 3;
@@ -562,7 +275,6 @@ const FogAnimation = () => {
         );
       })}
 
-      {/* Slow-moving fog patches */}
       {Array.from({ length: 3 }).map((_, i) => {
         const size = 50 + Math.random() * 30;
         const opacity = 0.1 + Math.random() * 0.1;
@@ -602,7 +314,6 @@ const FogAnimation = () => {
         );
       })}
 
-      {/* Overall atmospheric effect */}
       <div
         className="absolute inset-0"
         style={{
@@ -624,23 +335,52 @@ const FogAnimation = () => {
   );
 };
 
-// Refined Sunny/Clear Animation with subtle rays that don't obscure text
-const SunnyAnimation = ({ isDay = true }) => {
+// Sunny/Clear Animation - FIXED
+const SunnyAnimation = React.memo(({ isDay = true }) => {
+  // Memoize the sun rays to prevent random values from changing
+  const sunRays = useMemo(() => {
+    return Array.from({ length: 8 }).map((_, i) => ({
+      angle: i * 45,
+      length: 15 + Math.random() * 8,
+      width: 0.5 + Math.random() * 1,
+      opacity: 0.05 + Math.random() * 0.05,
+      duration: 3 + Math.random(),
+      delay: i * 0.2,
+      index: i,
+    }));
+  }, []);
+
+  // Memoize the stars
+  const stars = useMemo(() => {
+    return Array.from({ length: 12 }).map((_, i) => ({
+      size: Math.random() * 1.5 + 0.5,
+      right: Math.random() * 25 + 2,
+      top: Math.random() * 25 + 2,
+      duration: Math.random() * 3 + 2,
+      delay: Math.random() * 3,
+      opacity: 0.3 + Math.random() * 0.2,
+      index: i,
+    }));
+  }, []);
+
   return (
     <div className="absolute inset-0 overflow-hidden pointer-events-none">
       {/* Sun/Moon glow with subtle pulsing effect */}
-      <div 
+      <div
         className="absolute rounded-full"
         style={{
-          background: isDay 
-            ? 'radial-gradient(circle at 50% 50%, rgba(255, 220, 100, 0.15) 0%, rgba(255, 220, 100, 0.05) 40%, transparent 70%)' 
-            : 'radial-gradient(circle at 50% 50%, rgba(210, 230, 255, 0.1) 0%, rgba(210, 230, 255, 0.03) 50%, transparent 80%)',
-          width: '60%',
-          height: '60%',
-          left: '20%',
-          top: '20%',
-          filter: 'blur(2px)',
-          animation: `${isDay ? 'sun' : 'moon'}-subtle-pulse 8s ease-in-out infinite`,
+          background: isDay
+            ? "radial-gradient(circle at 50% 50%, rgba(255, 220, 100, 0.15) 0%, rgba(255, 220, 100, 0.05) 40%, transparent 70%)"
+            : "radial-gradient(circle at 50% 50%, rgba(210, 230, 255, 0.1) 0%, rgba(210, 230, 255, 0.03) 50%, transparent 80%)",
+          width: "300px",
+          height: "300px",
+          right: "5%",
+          top: "5%",
+          filter: "blur(2px)",
+          animationName: isDay ? "sun-subtle-pulse" : "moon-subtle-pulse",
+          animationDuration: "8s",
+          animationTimingFunction: "ease-in-out",
+          animationIterationCount: "infinite",
           opacity: 0.8,
         }}
       >
@@ -658,92 +398,97 @@ const SunnyAnimation = ({ isDay = true }) => {
           `}
         </style>
       </div>
-      
-      {/* Light rays or stars - much more subtle */}
+
+      {/* Light rays or stars */}
       {isDay ? (
-        // Subtle sun rays that don't cross text areas
         <>
-          {Array.from({ length: 8 }).map((_, i) => {
-            const angle = i * 45;
-            const length = 20 + Math.random() * 10; // Shorter rays
-            const width = 0.5 + Math.random() * 1; // Thinner rays
-            const opacity = 0.05 + Math.random() * 0.05; // Much lower opacity
-            
-            return (
-              <div
-                key={`sunray-${i}`}
-                className="absolute"
-                style={{
-                  width: `${width}px`,
-                  height: `${length}%`,
-                  background: `linear-gradient(to bottom, rgba(255, 230, 150, ${opacity + 0.02}), transparent)`,
-                  left: '50%',
-                  top: '30%',
-                  transformOrigin: 'top center',
-                  transform: `translateX(-50%) rotate(${angle}deg)`,
-                  animation: `subtle-sunray-${i} ${3 + Math.random()}s ease-in-out infinite`,
-                  animationDelay: `${i * 0.2}s`,
-                }}
-              >
-                <style>
-                  {`
-                    @keyframes subtle-sunray-${i} {
-                      0%, 100% { opacity: ${opacity}; height: ${length}%; }
-                      50% { opacity: ${opacity + 0.03}; height: ${length + 3}%; }
-                    }
-                  `}
-                </style>
-              </div>
-            );
-          })}
+          {sunRays.map((ray) => (
+            <div
+              key={`sunray-${ray.index}`}
+              className="absolute"
+              style={{
+                width: `${ray.width}px`,
+                height: `${ray.length}%`,
+                background: `linear-gradient(to bottom, rgba(255, 230, 150, ${
+                  ray.opacity + 0.02
+                }), transparent)`,
+                right: "calc(5% + 150px)",
+                top: "calc(5% + 150px)",
+                transformOrigin: "top center",
+                transform: `translateX(50%) rotate(${ray.angle}deg)`,
+                animationName: `subtle-sunray-${ray.index}`,
+                animationDuration: `${ray.duration}s`,
+                animationTimingFunction: "ease-in-out",
+                animationIterationCount: "infinite",
+                animationDelay: `${ray.delay}s`,
+              }}
+            >
+              <style>
+                {`
+                  @keyframes subtle-sunray-${ray.index} {
+                    0%, 100% { opacity: ${ray.opacity}; height: ${
+                  ray.length
+                }%; }
+                    50% { opacity: ${ray.opacity + 0.03}; height: ${
+                  ray.length + 3
+                }%; }
+                  }
+                `}
+              </style>
+            </div>
+          ))}
         </>
       ) : (
-        // Subtle stars for night - fewer and less bright
         <>
-          {Array.from({ length: 8 }).map((_, i) => { // Reduced number of stars
-            const size = Math.random() * 1.5 + 0.5; // Smaller stars
-            const left = Math.random() * 80 + 10;
-            const top = Math.random() * 80 + 10;
-            const duration = Math.random() * 3 + 2;
-            const delay = Math.random() * 3;
-            const opacity = 0.3 + Math.random() * 0.2; // Lower base opacity
-            
-            return (
-              <div
-                key={`star-${i}`}
-                className="absolute rounded-full"
-                style={{
-                  width: `${size}px`,
-                  height: `${size}px`,
-                  left: `${left}%`,
-                  top: `${top}%`,
-                  background: 'white',
-                  opacity: opacity,
-                  animation: `subtle-star-${i} ${duration}s ease-in-out ${delay}s infinite alternate`,
-                }}
-              >
-                <style>
-                  {`
-                    @keyframes subtle-star-${i} {
-                      0% { opacity: ${opacity - 0.1}; transform: scale(0.8); }
-                      100% { opacity: ${opacity + 0.1}; transform: scale(1.1); }
-                    }
-                  `}
-                </style>
-              </div>
-            );
-          })}
+          {stars.map((star) => (
+            <div
+              key={`star-${star.index}`}
+              className="absolute rounded-full"
+              style={{
+                width: `${star.size}px`,
+                height: `${star.size}px`,
+                right: `${star.right}%`,
+                top: `${star.top}%`,
+                background: "white",
+                opacity: star.opacity,
+                animationName: `subtle-star-${star.index}`,
+                animationDuration: `${star.duration}s`,
+                animationTimingFunction: "ease-in-out",
+                animationDelay: `${star.delay}s`,
+                animationIterationCount: "infinite",
+                animationDirection: "alternate",
+              }}
+            >
+              <style>
+                {`
+                  @keyframes subtle-star-${star.index} {
+                    0% { opacity: ${
+                      star.opacity - 0.1
+                    }; transform: scale(0.8); }
+                    100% { opacity: ${
+                      star.opacity + 0.1
+                    }; transform: scale(1.1); }
+                  }
+                `}
+              </style>
+            </div>
+          ))}
         </>
       )}
 
-      {/* Very subtle atmospheric effect */}
       <div
         className="absolute inset-0"
         style={{
           background: isDay
-            ? 'linear-gradient(to bottom, rgba(255, 245, 230, 0.02), transparent)'
-            : 'linear-gradient(to bottom, rgba(20, 30, 60, 0.02), transparent)',
-          animation: `${isDay ? 'day' : 'night'}-subtle-atmosphere 10s ease-in-out infinite alternate`,
+            ? "linear-gradient(to bottom, rgba(255, 245, 230, 0.02), transparent)"
+            : "linear-gradient(to bottom, rgba(20, 30, 60, 0.02), transparent)",
+          animationName: isDay
+            ? "day-subtle-atmosphere"
+            : "night-subtle-atmosphere",
+          animationDuration: "10s",
+          animationTimingFunction: "ease-in-out",
+          animationIterationCount: "infinite",
+          animationDirection: "alternate",
           opacity: 0.4,
         }}
       >
@@ -763,18 +508,687 @@ const SunnyAnimation = ({ isDay = true }) => {
       </div>
     </div>
   );
-};
+});
 
-// Refined Cloud Animation that doesn't obscure text
-const CloudAnimation = () => {
+SunnyAnimation.displayName = "SunnyAnimation";
+
+// Professional Sun/Moon Component - Realistic and elegant
+const SunMoonAnimation = React.memo(({ isDay = true }) => {
+  return (
+    <div
+      className="fixed top-8 right-8 pointer-events-none"
+      style={{ zIndex: 1 }}
+    >
+      {isDay ? (
+        // PROFESSIONAL SUN - Photorealistic with natural glow
+        <div className="relative">
+          {/* Outer atmospheric glow */}
+          <div
+            className="absolute rounded-full"
+            style={{
+              width: "280px",
+              height: "280px",
+              top: "50%",
+              left: "50%",
+              transform: "translate(-50%, -50%)",
+              background:
+                "radial-gradient(circle, rgba(255, 235, 150, 0.25) 0%, rgba(255, 220, 120, 0.15) 30%, rgba(255, 200, 80, 0.08) 50%, transparent 70%)",
+              filter: "blur(30px)",
+              animation: "sun-atmosphere 8s ease-in-out infinite",
+            }}
+          />
+
+          {/* Middle corona layer */}
+          <div
+            className="absolute rounded-full"
+            style={{
+              width: "200px",
+              height: "200px",
+              top: "50%",
+              left: "50%",
+              transform: "translate(-50%, -50%)",
+              background:
+                "radial-gradient(circle, rgba(255, 240, 180, 0.4) 0%, rgba(255, 225, 140, 0.25) 40%, transparent 70%)",
+              filter: "blur(20px)",
+              animation: "sun-corona 6s ease-in-out infinite",
+            }}
+          />
+
+          {/* Sun core - realistic gradient */}
+          <div
+            className="relative rounded-full"
+            style={{
+              width: "140px",
+              height: "140px",
+              background: `
+                radial-gradient(circle at 35% 35%, 
+                  #FFFEF5 0%,
+                  #FFF9E5 10%,
+                  #FFF4D0 20%,
+                  #FFE8A0 35%,
+                  #FFD970 50%,
+                  #FFC940 65%,
+                  #FFB520 80%,
+                  #FF9D00 95%
+                )
+              `,
+              boxShadow: `
+                0 0 40px 8px rgba(255, 220, 100, 0.6),
+                0 0 80px 20px rgba(255, 200, 80, 0.4),
+                0 0 120px 35px rgba(255, 180, 60, 0.2),
+                inset -15px -15px 30px rgba(255, 160, 40, 0.3),
+                inset 8px 8px 20px rgba(255, 255, 240, 0.4)
+              `,
+              animation: "sun-pulse 10s ease-in-out infinite",
+            }}
+          >
+            {/* Subtle surface texture overlay */}
+            <div
+              className="absolute inset-0 rounded-full opacity-30"
+              style={{
+                background: `
+                  radial-gradient(circle at 30% 30%, transparent 20%, rgba(255, 200, 50, 0.1) 40%, transparent 60%),
+                  radial-gradient(circle at 70% 60%, transparent 30%, rgba(255, 180, 40, 0.08) 50%, transparent 70%)
+                `,
+              }}
+            />
+
+            {/* Bright highlight spot */}
+            <div
+              className="absolute rounded-full"
+              style={{
+                width: "45px",
+                height: "45px",
+                top: "20%",
+                left: "25%",
+                background:
+                  "radial-gradient(circle, rgba(255, 255, 250, 0.8) 0%, rgba(255, 255, 240, 0.4) 40%, transparent 70%)",
+                filter: "blur(8px)",
+                animation: "sun-highlight 7s ease-in-out infinite",
+              }}
+            />
+          </div>
+
+          <style>
+            {`
+              @keyframes sun-pulse {
+                0%, 100% { 
+                  transform: scale(1);
+                  filter: brightness(1);
+                }
+                50% { 
+                  transform: scale(1.02);
+                  filter: brightness(1.05);
+                }
+              }
+              
+              @keyframes sun-corona {
+                0%, 100% { 
+                  opacity: 0.7;
+                  transform: translate(-50%, -50%) scale(1);
+                }
+                50% { 
+                  opacity: 0.9;
+                  transform: translate(-50%, -50%) scale(1.08);
+                }
+              }
+              
+              @keyframes sun-atmosphere {
+                0%, 100% { 
+                  opacity: 0.5;
+                  transform: translate(-50%, -50%) scale(1);
+                }
+                50% { 
+                  opacity: 0.7;
+                  transform: translate(-50%, -50%) scale(1.12);
+                }
+              }
+              
+              @keyframes sun-highlight {
+                0%, 100% { 
+                  opacity: 0.6;
+                  transform: scale(1);
+                }
+                50% { 
+                  opacity: 0.9;
+                  transform: scale(1.15);
+                }
+              }
+            `}
+          </style>
+        </div>
+      ) : (
+        // PROFESSIONAL MOON - Realistic with craters and earthshine
+        <div className="relative">
+          {/* Soft moonlight glow */}
+          <div
+            className="absolute rounded-full"
+            style={{
+              width: "200px",
+              height: "200px",
+              top: "50%",
+              left: "50%",
+              transform: "translate(-50%, -50%)",
+              background:
+                "radial-gradient(circle, rgba(220, 235, 255, 0.2) 0%, rgba(200, 220, 245, 0.12) 40%, transparent 70%)",
+              filter: "blur(25px)",
+              animation: "moon-glow 10s ease-in-out infinite",
+            }}
+          />
+
+          {/* Moon body */}
+          <div
+            className="rounded-full relative overflow-hidden"
+            style={{
+              width: "130px",
+              height: "130px",
+              background: `
+                radial-gradient(circle at 38% 32%, 
+                  #F8F8F8 0%,
+                  #F0F0F0 15%,
+                  #E5E5E5 30%,
+                  #D8D8D8 50%,
+                  #C8C8C8 70%,
+                  #B5B5B5 90%,
+                  #A0A0A0 100%
+                )
+              `,
+              boxShadow: `
+                0 0 50px 12px rgba(220, 235, 255, 0.3),
+                0 0 100px 25px rgba(200, 220, 245, 0.15),
+                inset -18px -18px 40px rgba(130, 140, 160, 0.5),
+                inset 10px 10px 25px rgba(255, 255, 255, 0.2)
+              `,
+              animation: "moon-float 12s ease-in-out infinite",
+            }}
+          >
+            {/* Large crater - upper left */}
+            <div
+              className="absolute rounded-full"
+              style={{
+                width: "28px",
+                height: "28px",
+                background: `
+                  radial-gradient(circle at 40% 40%, 
+                    rgba(160, 160, 160, 0.8) 0%, 
+                    rgba(180, 180, 180, 0.5) 40%, 
+                    rgba(200, 200, 200, 0.2) 80%
+                  )
+                `,
+                top: "22%",
+                left: "25%",
+                boxShadow: "inset 3px 3px 8px rgba(0, 0, 0, 0.4)",
+                border: "1px solid rgba(140, 140, 140, 0.3)",
+              }}
+            />
+
+            {/* Medium crater - lower right */}
+            <div
+              className="absolute rounded-full"
+              style={{
+                width: "20px",
+                height: "20px",
+                background: `
+                  radial-gradient(circle at 35% 35%, 
+                    rgba(170, 170, 170, 0.7) 0%, 
+                    rgba(190, 190, 190, 0.4) 50%, 
+                    rgba(200, 200, 200, 0.15) 100%
+                  )
+                `,
+                top: "58%",
+                left: "52%",
+                boxShadow: "inset 2px 2px 6px rgba(0, 0, 0, 0.35)",
+                border: "1px solid rgba(150, 150, 150, 0.25)",
+              }}
+            />
+
+            {/* Large crater - left center */}
+            <div
+              className="absolute rounded-full"
+              style={{
+                width: "32px",
+                height: "32px",
+                background: `
+                  radial-gradient(circle at 42% 42%, 
+                    rgba(165, 165, 165, 0.75) 0%, 
+                    rgba(185, 185, 185, 0.45) 45%, 
+                    rgba(200, 200, 200, 0.2) 85%
+                  )
+                `,
+                top: "42%",
+                left: "15%",
+                boxShadow: "inset 3px 3px 9px rgba(0, 0, 0, 0.4)",
+                border: "1px solid rgba(140, 140, 140, 0.3)",
+              }}
+            />
+
+            {/* Small crater - upper right */}
+            <div
+              className="absolute rounded-full"
+              style={{
+                width: "14px",
+                height: "14px",
+                background: `
+                  radial-gradient(circle at 40% 40%, 
+                    rgba(175, 175, 175, 0.6) 0%, 
+                    rgba(195, 195, 195, 0.35) 60%
+                  )
+                `,
+                top: "30%",
+                left: "62%",
+                boxShadow: "inset 1.5px 1.5px 4px rgba(0, 0, 0, 0.3)",
+                border: "0.5px solid rgba(155, 155, 155, 0.25)",
+              }}
+            />
+
+            {/* Tiny crater - bottom left */}
+            <div
+              className="absolute rounded-full"
+              style={{
+                width: "10px",
+                height: "10px",
+                background:
+                  "radial-gradient(circle, rgba(180, 180, 180, 0.5) 0%, rgba(195, 195, 195, 0.25) 70%)",
+                top: "68%",
+                left: "28%",
+                boxShadow: "inset 1px 1px 3px rgba(0, 0, 0, 0.3)",
+              }}
+            />
+
+            {/* Mare (dark regions) - larger features */}
+            <div
+              className="absolute"
+              style={{
+                width: "40px",
+                height: "35px",
+                background:
+                  "radial-gradient(ellipse, rgba(160, 160, 160, 0.4) 0%, transparent 70%)",
+                top: "35%",
+                left: "45%",
+                borderRadius: "40% 60% 50% 50%",
+                filter: "blur(2px)",
+              }}
+            />
+
+            {/* Subtle earthshine on dark side */}
+            <div
+              className="absolute inset-0 rounded-full"
+              style={{
+                background:
+                  "linear-gradient(125deg, transparent 45%, rgba(150, 170, 200, 0.08) 70%, rgba(140, 160, 190, 0.12) 100%)",
+              }}
+            />
+
+            {/* Bright highland - upper portion */}
+            <div
+              className="absolute rounded-full"
+              style={{
+                width: "55px",
+                height: "55px",
+                top: "15%",
+                left: "28%",
+                background:
+                  "radial-gradient(circle, rgba(255, 255, 255, 0.15) 0%, transparent 70%)",
+                filter: "blur(10px)",
+              }}
+            />
+          </div>
+
+          {/* Elegant starfield */}
+          <div className="absolute inset-0">
+            {[
+              { angle: 45, distance: 95, size: 2, delay: 0 },
+              { angle: 120, distance: 110, size: 1.5, delay: 0.5 },
+              { angle: 200, distance: 100, size: 2.5, delay: 1 },
+              { angle: 280, distance: 105, size: 1.8, delay: 1.5 },
+              { angle: 340, distance: 95, size: 1.2, delay: 2 },
+              { angle: 80, distance: 120, size: 1.5, delay: 2.5 },
+              { angle: 160, distance: 115, size: 2, delay: 3 },
+              { angle: 240, distance: 108, size: 1.3, delay: 3.5 },
+            ].map((star, i) => {
+              const radians = (star.angle * Math.PI) / 180;
+              const x = Math.cos(radians) * star.distance;
+              const y = Math.sin(radians) * star.distance;
+
+              return (
+                <div
+                  key={`moon-star-${i}`}
+                  className="absolute rounded-full"
+                  style={{
+                    width: `${star.size}px`,
+                    height: `${star.size}px`,
+                    left: `calc(50% + ${x}px)`,
+                    top: `calc(50% + ${y}px)`,
+                    background: "white",
+                    boxShadow: `0 0 ${star.size * 3}px ${
+                      star.size * 1.5
+                    }px rgba(255, 255, 255, 0.4)`,
+                    animation: `star-twinkle ${
+                      2.5 + Math.random() * 2
+                    }s ease-in-out ${star.delay}s infinite`,
+                  }}
+                />
+              );
+            })}
+          </div>
+
+          <style>
+            {`
+              @keyframes moon-glow {
+                0%, 100% { 
+                  opacity: 0.6;
+                  transform: translate(-50%, -50%) scale(1);
+                }
+                50% { 
+                  opacity: 0.8;
+                  transform: translate(-50%, -50%) scale(1.05);
+                }
+              }
+              
+              @keyframes moon-float {
+                0%, 100% { 
+                  transform: translateY(0) scale(1);
+                  filter: brightness(1);
+                }
+                50% { 
+                  transform: translateY(-3px) scale(1.01);
+                  filter: brightness(1.03);
+                }
+              }
+              
+              @keyframes star-twinkle {
+                0%, 100% { 
+                  opacity: 0.6; 
+                  transform: scale(0.9); 
+                }
+                50% { 
+                  opacity: 1; 
+                  transform: scale(1.15); 
+                }
+              }
+            `}
+          </style>
+        </div>
+      )}
+    </div>
+  );
+});
+
+SunMoonAnimation.displayName = "SunMoonAnimation";
+
+// Memoized Rain Animation with stable animations
+const RainAnimation = React.memo(({ intensity = "normal" }) => {
+  const splashCount = intensity === "heavy" ? 12 : 6;
+
+  // Generate stable random values that won't change on re-render
+  const rainLayers = useMemo(() => {
+    return Array.from({ length: 3 })
+      .map((_, layerIndex) => {
+        const layerDepth = 1 - layerIndex * 0.3;
+        const layerSpeed = 0.3 + 0.2 * (3 - layerIndex);
+        const dropSize = layerDepth * 0.8;
+        const dropCount =
+          intensity === "heavy"
+            ? Math.floor(25 * layerDepth)
+            : Math.floor(15 * layerDepth);
+
+        return Array.from({ length: dropCount }).map((_, i) => ({
+          duration: Math.random() * 0.4 + layerSpeed,
+          delay: Math.random() * 1.2,
+          angle: Math.random() * 5 + (intensity === "heavy" ? 15 : 10),
+          width: Math.random() * 0.5 + dropSize * 0.3,
+          height: Math.random() * 8 + dropSize * 8,
+          leftPos: Math.random() * 100,
+          opacity: Math.random() * 0.3 + 0.5 * layerDepth,
+          layerIndex,
+          index: i,
+          layerDepth,
+        }));
+      })
+      .flat();
+  }, [intensity]);
+
+  const splashes = useMemo(() => {
+    return Array.from({ length: splashCount }).map((_, i) => ({
+      delay: Math.random() * 2,
+      duration: Math.random() * 0.4 + 0.4,
+      left: Math.random() * 100,
+      bottom: Math.random() * 20,
+      size: Math.random() * 3 + 2,
+      index: i,
+    }));
+  }, [splashCount]);
+
   return (
     <div className="absolute inset-0 overflow-hidden pointer-events-none">
-      {/* Cloud overlay for very subtle atmospheric effect */}
-      <div 
-        className="absolute inset-0"
+      {rainLayers.map((drop, idx) => (
+        <div
+          key={`rain-${drop.layerIndex}-${drop.index}`}
+          className="absolute will-change-transform"
+          style={{
+            width: `${drop.width}px`,
+            height: `${drop.height}px`,
+            left: `${drop.leftPos}%`,
+            top: `-10px`,
+            opacity: drop.opacity,
+            background: `linear-gradient(to bottom, rgba(${
+              220 + drop.layerIndex * 10
+            }, ${240 + drop.layerIndex * 5}, 255, 0.05), rgba(${
+              220 + drop.layerIndex * 10
+            }, ${240 + drop.layerIndex * 5}, 255, ${0.5 * drop.layerDepth}))`,
+            borderRadius: "0 0 1px 1px",
+            boxShadow: `0 0 ${drop.layerDepth}px rgba(255, 255, 255, ${
+              0.3 * drop.layerDepth
+            })`,
+            animation: `rain-${drop.layerIndex}-${drop.index} ${drop.duration}s linear ${drop.delay}s infinite`,
+            zIndex: 10 - drop.layerIndex,
+          }}
+        >
+          <style>
+            {`
+              @keyframes rain-${drop.layerIndex}-${drop.index} {
+                0% { transform: translateY(0) rotate(${
+                  drop.angle
+                }deg) scaleY(1); opacity: 0; }
+                5% { opacity: ${0.5 * drop.layerDepth}; }
+                90% { opacity: ${0.7 * drop.layerDepth}; }
+                100% { transform: translateY(${
+                  100 + Math.random() * 20
+                }px) rotate(${drop.angle}deg) scaleY(${
+              1 + (intensity === "heavy" ? 0.5 : 0.3)
+            }); opacity: 0; }
+              }
+            `}
+          </style>
+        </div>
+      ))}
+
+      {splashes.map((splash) => (
+        <div
+          key={`splash-${splash.index}`}
+          className="absolute will-change-transform"
+          style={{
+            width: `${splash.size}px`,
+            height: `${splash.size}px`,
+            left: `${splash.left}%`,
+            bottom: `${splash.bottom}%`,
+            borderRadius: "50%",
+            background: "rgba(255, 255, 255, 0)",
+            boxShadow: "0 0 0 0 rgba(255, 255, 255, 0)",
+            animation: `splash-${splash.index} ${splash.duration}s linear ${splash.delay}s infinite`,
+          }}
+        >
+          <style>
+            {`
+              @keyframes splash-${splash.index} {
+                0% { transform: scale(0.1); opacity: 0; box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); background: rgba(255, 255, 255, 0); }
+                10% { transform: scale(0.1); opacity: 1; background: rgba(255, 255, 255, 0.8); }
+                30% { background: rgba(255, 255, 255, 0.6); }
+                70% { transform: scale(3); opacity: 0.5; background: rgba(255, 255, 255, 0.2); }
+                100% { transform: scale(4); opacity: 0; box-shadow: 0 0 3px 1px rgba(255, 255, 255, 0); background: rgba(255, 255, 255, 0); }
+              }
+            `}
+          </style>
+        </div>
+      ))}
+
+      {intensity === "heavy" && (
+        <div
+          className="absolute inset-0 will-change-opacity"
+          style={{
+            background:
+              "linear-gradient(to bottom, rgba(255, 255, 255, 0.05), rgba(200, 225, 255, 0.1))",
+            animation: "rain-mist 4s ease-in-out infinite alternate",
+          }}
+        >
+          <style>
+            {`
+              @keyframes rain-mist {
+                0% { opacity: 0.3; }
+                100% { opacity: 0.5; }
+              }
+            `}
+          </style>
+        </div>
+      )}
+    </div>
+  );
+});
+
+RainAnimation.displayName = "RainAnimation";
+
+// Memoized Snow Animation
+const SnowAnimation = React.memo(() => {
+  const snowflakes = useMemo(() => {
+    return Array.from({ length: 3 })
+      .map((_, layerIndex) => {
+        const depth = 1 - layerIndex * 0.3;
+        const count = Math.floor(12 * depth);
+        const duration = 3 + layerIndex * 2;
+
+        return Array.from({ length: count }).map((_, i) => ({
+          size: (Math.random() * 3 + 2) * depth,
+          delay: Math.random() * 5,
+          opacity: Math.random() * 0.3 + 0.7 * depth,
+          sway: 25 + layerIndex * 15,
+          rotateSpeed: Math.random() > 0.5 ? 1 : -1,
+          leftPos: Math.random() * 100,
+          duration: duration + Math.random(),
+          depth,
+          layerIndex,
+          index: i,
+        }));
+      })
+      .flat();
+  }, []);
+
+  return (
+    <div className="absolute inset-0 overflow-hidden pointer-events-none">
+      <div
+        className="absolute inset-0 will-change-opacity"
         style={{
-          background: 'linear-gradient(to bottom, rgba(255, 255, 255, 0.02), rgba(240, 240, 245, 0.01))',
-          animation: 'cloud-subtle-atmosphere 15s ease-in-out infinite alternate',
+          background:
+            "linear-gradient(to bottom, rgba(255, 255, 255, 0.03), rgba(220, 240, 255, 0.07))",
+          animation: "snow-overlay 8s ease-in-out infinite alternate",
+        }}
+      >
+        <style>
+          {`
+            @keyframes snow-overlay {
+              0% { opacity: 0.5; }
+              100% { opacity: 0.8; }
+            }
+          `}
+        </style>
+      </div>
+
+      {snowflakes.map((flake, idx) => (
+        <div
+          key={`snow-${flake.layerIndex}-${flake.index}`}
+          className="absolute will-change-transform"
+          style={{
+            width: `${flake.size}px`,
+            height: `${flake.size}px`,
+            left: `${flake.leftPos}%`,
+            top: `-${flake.size}px`,
+            opacity: flake.opacity,
+            background: `radial-gradient(circle at center, rgba(255, 255, 255, ${
+              0.9 * flake.depth
+            }) 0%, rgba(240, 245, 255, ${
+              0.5 * flake.depth
+            }) 60%, rgba(240, 245, 255, 0) 100%)`,
+            boxShadow: `0 0 ${3 * flake.depth}px ${
+              flake.depth
+            }px rgba(255, 255, 255, ${0.3 * flake.depth})`,
+            borderRadius: "50%",
+            animation: `snowfall-${flake.layerIndex}-${flake.index} ${flake.duration}s ease-in-out ${flake.delay}s infinite`,
+            zIndex: 10 - flake.layerIndex,
+          }}
+        >
+          <style>
+            {`
+              @keyframes snowfall-${flake.layerIndex}-${flake.index} {
+                0% { transform: translateY(0) rotate(0deg) scale(0.8); opacity: 0; }
+                10% { opacity: ${flake.opacity}; transform: translateY(${
+              10 * flake.depth
+            }px) translateX(${Math.random() * 10 - 5}px) rotate(${
+              45 * flake.rotateSpeed
+            }deg) scale(1); }
+                25% { transform: translateY(${25 * flake.depth}px) translateX(${
+              -flake.sway / 2 + Math.random() * 10
+            }px) rotate(${90 * flake.rotateSpeed}deg) scale(${
+              0.9 + Math.random() * 0.2
+            }); opacity: ${flake.opacity}; }
+                50% { transform: translateY(${50 * flake.depth}px) translateX(${
+              flake.sway / 2 + Math.random() * 10
+            }px) rotate(${180 * flake.rotateSpeed}deg) scale(${
+              0.8 + Math.random() * 0.4
+            }); opacity: ${flake.opacity * 0.9}; }
+                75% { transform: translateY(${75 * flake.depth}px) translateX(${
+              -flake.sway + Math.random() * 10
+            }px) rotate(${270 * flake.rotateSpeed}deg) scale(${
+              0.9 + Math.random() * 0.2
+            }); opacity: ${flake.opacity * 0.8}; }
+                95% { opacity: ${flake.opacity * 0.7}; }
+                100% { transform: translateY(110px) translateX(${
+                  flake.sway + Math.random() * 10
+                }px) rotate(${360 * flake.rotateSpeed}deg) scale(${
+              0.7 + Math.random() * 0.3
+            }); opacity: 0; }
+              }
+            `}
+          </style>
+        </div>
+      ))}
+    </div>
+  );
+});
+
+SnowAnimation.displayName = "SnowAnimation";
+
+// Memoized Cloud Animation
+const CloudAnimation = React.memo(() => {
+  const clouds = useMemo(() => {
+    return Array.from({ length: 3 }).map((_, i) => ({
+      duration: 70 + Math.random() * 50,
+      delay: i * 10,
+      top: i === 1 ? 70 + Math.random() * 10 : 10 + Math.random() * 15,
+      opacity: 0.08 + Math.random() * 0.05,
+      cloudWidth: 40 + Math.random() * 30,
+      cloudHeight: 15 + Math.random() * 10,
+      index: i,
+    }));
+  }, []);
+
+  return (
+    <div className="absolute inset-0 overflow-hidden pointer-events-none">
+      <div
+        className="absolute inset-0 will-change-opacity"
+        style={{
+          background:
+            "linear-gradient(to bottom, rgba(255, 255, 255, 0.02), rgba(240, 240, 245, 0.01))",
+          animation:
+            "cloud-subtle-atmosphere 15s ease-in-out infinite alternate",
           opacity: 0.5,
         }}
       >
@@ -787,69 +1201,73 @@ const CloudAnimation = () => {
           `}
         </style>
       </div>
-      
-      {/* Subtle cloud shapes that move along edges rather than center */}
-      {Array.from({ length: 3 }).map((_, i) => {
-        const duration = 70 + Math.random() * 50; // Slower movement
-        const delay = i * 10;
-        // Position clouds more at the top and bottom to avoid text in the middle
-        const top = i === 1 ? 70 + Math.random() * 10 : 10 + Math.random() * 15;
-        const opacity = 0.08 + Math.random() * 0.05; // Much lower opacity
-        
-        // Create a unique cloud shape
-        const cloudWidth = 40 + Math.random() * 30;
-        const cloudHeight = 15 + Math.random() * 10;
-        
-        return (
-          <div
-            key={`cloud-${i}`}
-            className="absolute"
-            style={{
-              width: `${cloudWidth}%`,
-              height: `${cloudHeight}%`,
-              left: '-40%',
-              top: `${top}%`,
-              opacity: opacity,
-              borderRadius: '50%',
-              background: 'white',
-              filter: 'blur(8px)',
-              animation: `cloud-subtle-float-${i} ${duration}s linear ${delay}s infinite`,
-            }}
-          >
-            <style>
-              {`
-                @keyframes cloud-subtle-float-${i} {
-                  0% { transform: translateX(0); opacity: ${opacity - 0.03}; }
-                  50% { opacity: ${opacity}; }
-                  100% { transform: translateX(${100 + cloudWidth}%); opacity: ${opacity - 0.03}; }
-                }
-              `}
-            </style>
-          </div>
-        );
-      })}
+
+      {clouds.map((cloud) => (
+        <div
+          key={`cloud-${cloud.index}`}
+          className="absolute will-change-transform"
+          style={{
+            width: `${cloud.cloudWidth}%`,
+            height: `${cloud.cloudHeight}%`,
+            left: "-40%",
+            top: `${cloud.top}%`,
+            opacity: cloud.opacity,
+            borderRadius: "50%",
+            background: "white",
+            filter: "blur(8px)",
+            animation: `cloud-subtle-float-${cloud.index} ${cloud.duration}s linear ${cloud.delay}s infinite`,
+          }}
+        >
+          <style>
+            {`
+              @keyframes cloud-subtle-float-${cloud.index} {
+                0% { transform: translateX(0); opacity: ${
+                  cloud.opacity - 0.03
+                }; }
+                50% { opacity: ${cloud.opacity}; }
+                100% { transform: translateX(${
+                  100 + cloud.cloudWidth
+                }%); opacity: ${cloud.opacity - 0.03}; }
+              }
+            `}
+          </style>
+        </div>
+      ))}
     </div>
   );
-};
+});
 
-// Refined Partly Cloudy Animation with better text visibility
-const PartlyCloudyAnimation = ({ isDay = true }) => {
+CloudAnimation.displayName = "CloudAnimation";
+
+// Similar memoization for other animations...
+const PartlyCloudyAnimation = React.memo(({ isDay = true }) => {
+  const clouds = useMemo(() => {
+    return Array.from({ length: 2 }).map((_, i) => ({
+      duration: 90 + Math.random() * 40,
+      delay: i * 15,
+      top: i === 0 ? 15 + Math.random() * 10 : 75 + Math.random() * 10,
+      cloudWidth: 50 + Math.random() * 20,
+      cloudHeight: 12 + Math.random() * 8,
+      opacity: 0.1 + Math.random() * 0.05,
+      index: i,
+    }));
+  }, []);
+
   return (
     <div className="absolute inset-0 overflow-hidden pointer-events-none">
-      {/* Very subtle sun/moon glow */}
       <div
-        className="absolute rounded-full"
+        className="absolute rounded-full will-change-transform"
         style={{
-          background: isDay 
-            ? 'radial-gradient(circle at 50% 50%, rgba(255, 220, 100, 0.1) 0%, rgba(255, 220, 100, 0.03) 50%, transparent 70%)' 
-            : 'radial-gradient(circle at 50% 50%, rgba(210, 230, 255, 0.08) 0%, rgba(210, 230, 255, 0.02) 50%, transparent 70%)',
-          width: '40%',
-          height: '40%',
-          left: '30%',
-          top: '30%',
+          background: isDay
+            ? "radial-gradient(circle at 50% 50%, rgba(255, 220, 100, 0.1) 0%, rgba(255, 220, 100, 0.03) 50%, transparent 70%)"
+            : "radial-gradient(circle at 50% 50%, rgba(210, 230, 255, 0.08) 0%, rgba(210, 230, 255, 0.02) 50%, transparent 70%)",
+          width: "40%",
+          height: "40%",
+          left: "30%",
+          top: "30%",
           opacity: 0.7,
-          filter: 'blur(3px)',
-          animation: 'partly-subtle-glow 8s ease-in-out infinite',
+          filter: "blur(3px)",
+          animation: "partly-subtle-glow 8s ease-in-out infinite",
         }}
       >
         <style>
@@ -862,47 +1280,44 @@ const PartlyCloudyAnimation = ({ isDay = true }) => {
         </style>
       </div>
 
-      {/* Clouds positioned to avoid text areas */}
-      {Array.from({ length: 2 }).map((_, i) => {
-        const duration = 90 + Math.random() * 40;
-        const delay = i * 15;
-        // Position clouds at top or bottom to avoid center text
-        const top = i === 0 ? 15 + Math.random() * 10 : 75 + Math.random() * 10;
-        const cloudWidth = 50 + Math.random() * 20;
-        const cloudHeight = 12 + Math.random() * 8;
-        const opacity = 0.1 + Math.random() * 0.05; // Low opacity
-        
-        return (
-          <div
-            key={`partly-cloud-${i}`}
-            className="absolute"
-            style={{
-              width: `${cloudWidth}%`,
-              height: `${cloudHeight}%`,
-              left: '-50%',
-              top: `${top}%`,
-              opacity: opacity,
-              background: 'white',
-              borderRadius: '30% 70% 50% 50% / 40% 40% 60% 60%',
-              filter: 'blur(5px)',
-              animation: `partly-cloud-drift-${i} ${duration}s linear ${delay}s infinite`,
-            }}
-          >
-            <style>
-              {`
-                @keyframes partly-cloud-drift-${i} {
-                  0% { transform: translateX(0) scale(0.9); opacity: ${opacity - 0.04}; }
-                  50% { transform: translateX(75%) scale(1.1); opacity: ${opacity}; }
-                  100% { transform: translateX(${100 + cloudWidth}%) scale(0.9); opacity: ${opacity - 0.04}; }
-                }
-              `}
-            </style>
-          </div>
-        );
-      })}
+      {clouds.map((cloud) => (
+        <div
+          key={`partly-cloud-${cloud.index}`}
+          className="absolute will-change-transform"
+          style={{
+            width: `${cloud.cloudWidth}%`,
+            height: `${cloud.cloudHeight}%`,
+            left: "-50%",
+            top: `${cloud.top}%`,
+            opacity: cloud.opacity,
+            background: "white",
+            borderRadius: "30% 70% 50% 50% / 40% 40% 60% 60%",
+            filter: "blur(5px)",
+            animation: `partly-cloud-drift-${cloud.index} ${cloud.duration}s linear ${cloud.delay}s infinite`,
+          }}
+        >
+          <style>
+            {`
+              @keyframes partly-cloud-drift-${cloud.index} {
+                0% { transform: translateX(0) scale(0.9); opacity: ${
+                  cloud.opacity - 0.04
+                }; }
+                50% { transform: translateX(75%) scale(1.1); opacity: ${
+                  cloud.opacity
+                }; }
+                100% { transform: translateX(${
+                  100 + cloud.cloudWidth
+                }%) scale(0.9); opacity: ${cloud.opacity - 0.04}; }
+              }
+            `}
+          </style>
+        </div>
+      ))}
     </div>
   );
-};
+});
+
+PartlyCloudyAnimation.displayName = "PartlyCloudyAnimation";
 
 const BuildProgress = () => {
   const { id } = useParams();
@@ -916,11 +1331,14 @@ const BuildProgress = () => {
   const [weather, setWeather] = useState(null);
   const [forecast, setForecast] = useState([]);
   const [isDay, setIsDay] = useState(true);
-  const [selectedForecastDay, setSelectedForecastDay] = useState(0); // 0 = today
+  const [selectedForecastDay, setSelectedForecastDay] = useState(0);
   const [locationTime, setLocationTime] = useState(null);
   const [projectTimezone, setProjectTimezone] = useState(null);
 
-  // Map WMO codes to conditions and icons
+  // Add this ref to track previous isDay value
+  const prevIsDayRef = useRef(true);
+
+  // Map WMO codes to conditions
   const wmoToCondition = (code) => {
     const map = {
       0: "Clear",
@@ -1003,13 +1421,11 @@ const BuildProgress = () => {
     }
   };
 
-  // Fetch project, floors, and weather data
   const fetchData = useCallback(async () => {
-    let isMounted = true; // Flag to track if component is still mounted
+    let isMounted = true;
     setIsLoading(true);
 
     try {
-      // Fetch project data
       const projectData = await getProjectById(id);
       if (!isMounted) return;
 
@@ -1018,7 +1434,6 @@ const BuildProgress = () => {
         navigate("/projects");
         return;
       }
-      console.log(`Project city: "${projectData.city}"`);
 
       setProject({
         id: projectData.id,
@@ -1028,7 +1443,6 @@ const BuildProgress = () => {
         floors: projectData.floors,
       });
 
-      // Fetch floors data
       const floorsData = await getFloors(id);
       if (!isMounted) return;
 
@@ -1044,18 +1458,12 @@ const BuildProgress = () => {
         }))
       );
 
-      // Get timezone and coordinates
       let timezone, lat, lon;
       const cityConfig = CITY_MAP[projectData.city];
 
       if (cityConfig) {
-        // Use predefined timezone and coordinates
         ({ timezone, lat, lon } = cityConfig);
-        console.log(
-          `Using fallback for ${projectData.city}: timezone=${timezone}, lat=${lat}, lon=${lon}`
-        );
       } else {
-        // Geocode city to coordinates using Nominatim
         const address = projectData.city;
         const geocodeResponse = await fetch(
           `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(
@@ -1068,9 +1476,7 @@ const BuildProgress = () => {
           throw new Error(`City not found: ${address}`);
         }
         ({ lat, lon } = geocodeData[0]);
-        console.log(`Geocoded ${address} to lat: ${lat}, lon: ${lon}`);
 
-        // Get timezone for the location
         const timezoneResponse = await fetch(
           `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(
             lat
@@ -1087,21 +1493,11 @@ const BuildProgress = () => {
 
       if (!isMounted) return;
       setProjectTimezone(timezone);
-      console.log(`Project Timezone: ${timezone}`);
 
-      // Set the current time directly in the project timezone
-      // Skip worldtimeapi.org and use client-side timezone calculation to avoid rate limits
       const initialTime = dayjs().tz(timezone);
-      console.log(
-        `Initial Location Time: ${initialTime.format(
-          "YYYY-MM-DD HH:mm:ss z"
-        )} (${timezone})`
-      );
-
       if (!isMounted) return;
       setLocationTime(initialTime);
 
-      // Fetch weather data from Open-Meteo
       const weatherResponse = await fetch(
         `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(
           lat
@@ -1112,10 +1508,6 @@ const BuildProgress = () => {
         )}`
       );
       if (!weatherResponse.ok) {
-        const errorText = await weatherResponse.text();
-        console.error(
-          `Weather API error: ${weatherResponse.statusText}, ${errorText}`
-        );
         throw new Error(`Weather fetch failed: ${weatherResponse.statusText}`);
       }
       const weatherData = await weatherResponse.json();
@@ -1125,9 +1517,8 @@ const BuildProgress = () => {
 
       if (!isMounted) return;
 
-      // Check if it's day or night based on location time
       const hours = initialTime.hour();
-      const isDayTime = hours >= 6 && hours < 20; // Simple day/night check
+      const isDayTime = hours >= 6 && hours < 20;
       setIsDay(isDayTime);
 
       setWeather({
@@ -1165,54 +1556,51 @@ const BuildProgress = () => {
     }
 
     return () => {
-      isMounted = false; // Cleanup function to prevent state updates after unmount
+      isMounted = false;
     };
   }, [id, navigate]);
 
-  // Single, combined useEffect for time updates
   useEffect(() => {
     if (!projectTimezone) return;
 
-    // Update function that handles both initial and interval updates
     const updateTime = () => {
       const currentTime = dayjs().tz(projectTimezone);
-
-      // Only update time if we need to
       setLocationTime(currentTime);
 
-      // Only update weather time if we're showing today's forecast
-      if (weather && selectedForecastDay === 0) {
+      if (selectedForecastDay === 0) {
         const hours = currentTime.hour();
         const isDayTime = hours >= 6 && hours < 20;
 
-        setWeather((prev) => ({
-          ...prev,
-          time: currentTime.format("h:mm a"),
-          date: currentTime.format("MMM D"),
-          isDay: isDayTime,
-        }));
+        // Only update weather state when time changes (not on every render)
+        setWeather((prev) => {
+          // If no weather data yet, don't update
+          if (!prev) return prev;
 
-        if (isDayTime !== isDay) {
+          return {
+            ...prev,
+            time: currentTime.format("h:mm a"),
+            date: currentTime.format("MMM D"),
+            isDay: isDayTime,
+          };
+        });
+
+        // Only update isDay if it actually changed
+        if (isDayTime !== prevIsDayRef.current) {
+          prevIsDayRef.current = isDayTime;
           setIsDay(isDayTime);
         }
       }
     };
 
-    // Run once immediately on mount or timezone change
     updateTime();
-
-    // Then update every minute
     const interval = setInterval(updateTime, 60000);
-
-    // Clean up on unmount or when dependencies change
     return () => clearInterval(interval);
-  }, [projectTimezone, selectedForecastDay]); // Note: weather and isDay are NOT in the dependency array
+  }, [projectTimezone, selectedForecastDay]);
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
 
-  // Handle floor selection from 3D model
   const handleFloorSelect = (floorId) => {
     const floor = floors.find((f) => f.id === floorId);
     if (floor) {
@@ -1221,13 +1609,11 @@ const BuildProgress = () => {
     }
   };
 
-  // Close modal
   const handleModalClose = () => {
     setIsModalOpen(false);
     setSelectedFloor(null);
   };
 
-  // Update floor data after upload or changes
   const handleFloorUpdate = (updatedFloor) => {
     setFloors((prev) =>
       prev.map((f) => (f.id === updatedFloor.id ? updatedFloor : f))
@@ -1235,17 +1621,13 @@ const BuildProgress = () => {
     setSelectedFloor(updatedFloor);
   };
 
-  // Handle forecast day selection
   const handleForecastDaySelect = (index) => {
-    if (index === selectedForecastDay) return; // Don't update if already selected
+    if (index === selectedForecastDay) return;
 
     setSelectedForecastDay(index);
-
-    // Update current weather display to show selected day's forecast
     const selectedDay = forecast[index];
 
     if (index === 0 && projectTimezone) {
-      // For today, use the current time at project location
       const currentTime = dayjs().tz(projectTimezone);
       const hours = currentTime.hour();
       const isDayTime = hours >= 6 && hours < 20;
@@ -1261,13 +1643,12 @@ const BuildProgress = () => {
       }));
       setIsDay(isDayTime);
     } else {
-      // For future days, assume daytime and use forecast date
       setWeather((prev) => ({
         ...prev,
         condition: selectedDay.condition,
         temp: selectedDay.tempMax,
         date: selectedDay.fullDate,
-        time: "12:00 PM", // Default to noon for future days
+        time: "12:00 PM",
         isDay: true,
         wmoCode: selectedDay.wmoCode,
       }));
@@ -1277,36 +1658,29 @@ const BuildProgress = () => {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-builderSync-dark text-builderSync-text font-inter flex items-center justify-center md:ml-64">
-        <svg
-          className="animate-spin h-8 w-8 text-builderSync-accent"
-          xmlns="http://www.w3.org/2000/svg"
-          fill="none"
-          viewBox="0 0 24 24"
-        >
-          <circle
-            className="opacity-25"
-            cx="12"
-            cy="12"
-            r="10"
-            stroke="currentColor"
-            strokeWidth="4"
-          />
-          <path
-            className="opacity-75"
-            fill="currentColor"
-            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-          />
-        </svg>
-        <span className="ml-2">Loading...</span>
+      <div className="min-h-screen bg-builderSync-dark flex items-center justify-center md:ml-72">
+        <div className="flex flex-col items-center gap-4 animate-fade-in">
+          <div className="w-16 h-16 border-4 border-builderSync-accent/30 border-t-builderSync-accent rounded-full animate-spin" />
+          <p className="text-builderSync-text/70 font-medium">
+            Loading build progress...
+          </p>
+        </div>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="min-h-screen bg-builderSync-dark text-builderSync-text font-inter flex items-center justify-center md:ml-64">
-        <p className="text-red-400 bg-red-900/20 p-4 rounded-md">{error}</p>
+      <div className="min-h-screen bg-builderSync-dark flex items-center justify-center md:ml-72 p-6">
+        <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-6 max-w-md animate-fade-in">
+          <p className="text-red-400 text-center">{error}</p>
+          <button
+            onClick={() => navigate("/projects")}
+            className="mt-4 w-full px-6 py-3 bg-builderSync-accent text-builderSync-dark rounded-lg font-semibold hover:bg-builderSync-hover transition-all duration-200"
+          >
+            Back to Projects
+          </button>
+        </div>
       </div>
     );
   }
@@ -1315,18 +1689,27 @@ const BuildProgress = () => {
 
   return (
     <div className="min-h-screen bg-builderSync-dark text-builderSync-text font-inter relative">
-      {/* Full-screen 3D Model */}
-      <div className="absolute inset-0 z-0">
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 0,
-            pointerEvents: "none",
-            transition: "background 1s",
-            background: getSkyGradient(weather?.condition, weather?.isDay),
-          }}
-        />
+      {/* Layer 1: Sky Gradient Background */}
+      <div
+        className="fixed inset-0"
+        style={{
+          zIndex: 0,
+          pointerEvents: "none",
+          transition: "background 1s ease-in-out",
+          background: getSkyGradient(weather?.condition, weather?.isDay),
+        }}
+      />
+
+      {/* Layer 2: Sun/Moon - Simple and clean */}
+      {weather &&
+        (weather.condition.toLowerCase().includes("clear") ||
+          weather.condition.toLowerCase().includes("sunny") ||
+          weather.condition.toLowerCase().includes("partly")) && (
+          <SunMoonAnimation isDay={weather.isDay} />
+        )}
+
+      {/* 3D Model - z-index 2 (top) */}
+      <div className="fixed inset-0" style={{ zIndex: 2 }}>
         <ModelViewer
           url={project.model3durl}
           floors={floors}
@@ -1336,26 +1719,26 @@ const BuildProgress = () => {
         />
       </div>
 
-      {/* Modern Weather Display and Forecast - Less prominent */}
+      {/* Enhanced Weather Display - Top Left - SMALLER VERSION */}
       {weather && (
-        <div className="fixed top-4 md:left-[276px] left-4 z-10 max-w-xs w-full opacity-80 hover:opacity-100 transition-opacity">
-          <div className="bg-builderSync-card/70 backdrop-blur-md rounded-xl border border-builderSync-border shadow-lg overflow-hidden animate-fade-in">
-            {/* Current Weather */}
+        <div className="fixed top-6 left-6 md:left-[304px] z-20 max-w-xs w-full animate-slide-in">
+          <div className="bg-builderSync-card/80 backdrop-blur-xl rounded-xl border border-builderSync-border shadow-2xl overflow-hidden transition-all duration-300 hover:shadow-builderSync-accent/20 hover:border-builderSync-accent/50 group">
+            {/* Current Weather Section */}
             <div className="p-4 relative">
-              {/* Background gradient based on weather */}
+              {/* Subtle background gradient */}
               <div
-                className={`absolute inset-0 opacity-20 ${
+                className={`absolute inset-0 opacity-10 transition-opacity duration-500 ${
                   weather.condition.toLowerCase().includes("rain")
-                    ? "bg-gradient-to-br from-blue-700 to-blue-900"
+                    ? "bg-gradient-to-br from-blue-600 to-blue-800"
                     : weather.condition.toLowerCase().includes("snow")
-                    ? "bg-gradient-to-br from-blue-100 to-blue-300"
+                    ? "bg-gradient-to-br from-blue-200 to-blue-400"
                     : weather.condition.toLowerCase().includes("cloud")
                     ? "bg-gradient-to-br from-gray-400 to-gray-600"
                     : weather.isDay
                     ? "bg-gradient-to-br from-yellow-400 to-orange-500"
-                    : "bg-gradient-to-br from-blue-900 to-indigo-900"
+                    : "bg-gradient-to-br from-indigo-900 to-purple-900"
                 }`}
-              ></div>
+              />
 
               {/* Weather animations */}
               {weather.condition.toLowerCase().includes("heavy rain") && (
@@ -1385,74 +1768,127 @@ const BuildProgress = () => {
                 !weather.condition.toLowerCase().includes("partly") && (
                   <CloudAnimation />
                 )}
-              {(weather.condition.toLowerCase().includes("clear") ||
-                weather.condition.toLowerCase().includes("sunny")) && (
-                <SunnyAnimation isDay={weather.isDay} />
-              )}
 
+              {/* Weather Content */}
               <div className="relative">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <h3 className="text-lg font-bold">{weather.city}</h3>
-                    <p className="text-builderSync-accent text-xs">
-                      {weather.date}
-                    </p>
-                    <p className="text-builderSync-accent/80 text-xs">
-                      {weather.time}
-                    </p>
+                {/* Location and Temperature Row */}
+                <div className="flex items-start justify-between mb-3">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <MapPinIcon className="w-4 h-4 text-builderSync-accent flex-shrink-0" />
+                      <h3 className="text-base font-bold text-builderSync-text truncate">
+                        {weather.city}
+                      </h3>
+                    </div>
+                    <div className="flex flex-col gap-0.5 text-xs text-builderSync-text/70">
+                      <div className="flex items-center gap-1.5">
+                        <CalendarIcon className="w-3 h-3 text-builderSync-accent/70" />
+                        <span>{weather.date}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <ClockIcon className="w-3 h-3 text-builderSync-accent/70" />
+                        <span>{weather.time}</span>
+                      </div>
+                    </div>
                   </div>
+
+                  {/* Temperature Display */}
                   <div className="text-right">
-                    <div className="text-3xl font-bold">{weather.temp}°C</div>
-                    <div className="flex items-center justify-end">
-                      <WiStrongWind className="text-builderSync-accent text-base" />
-                      <span className="text-builderSync-accent text-xs ml-1">
+                    <div className="text-3xl font-bold text-builderSync-text mb-0.5 group-hover:scale-105 transition-transform duration-300">
+                      {weather.temp}°
+                    </div>
+                    <div className="flex items-center justify-end gap-1 text-builderSync-text/70">
+                      <WiStrongWind className="text-builderSync-accent text-lg" />
+                      <span className="text-xs font-medium">
                         {weather.windSpeed} km/h
                       </span>
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center mt-3">
-                  <div className="text-4xl">
+                {/* Weather Condition */}
+                <div className="flex items-center gap-2 p-2 bg-builderSync-dark/40 rounded-lg border border-builderSync-border/50">
+                  <div className="text-3xl flex-shrink-0 group-hover:scale-110 transition-transform duration-300">
                     {getWeatherIcon(weather.condition, weather.isDay)}
                   </div>
-                  <p className="text-base font-medium ml-2">
-                    {weather.condition}
-                  </p>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold text-builderSync-text truncate">
+                      {weather.condition}
+                    </p>
+                    <p className="text-[10px] text-builderSync-text/60">
+                      Current conditions
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* 7-day forecast */}
-            <div className="bg-builderSync-dark/50 p-3">
-              <h4 className="text-xs font-semibold mb-2 text-builderSync-accent">
+            {/* Divider */}
+            <div className="h-px bg-gradient-to-r from-transparent via-builderSync-border to-transparent" />
+
+            {/* 7-Day Forecast - More Compact */}
+            <div className="p-3 bg-builderSync-dark/30">
+              <h4 className="text-xs font-bold text-builderSync-accent mb-2 flex items-center gap-1.5">
+                <CalendarIcon className="w-3 h-3" />
                 7-Day Forecast
               </h4>
               <div className="grid grid-cols-7 gap-1">
                 {forecast.map((day, index) => (
-                  <div
+                  <button
                     key={index}
-                    className={`text-center p-1 rounded-lg cursor-pointer transition-all ${
-                      selectedForecastDay === index
-                        ? "bg-builderSync-accent/20 border border-builderSync-accent"
-                        : "hover:bg-builderSync-card/50"
-                    }`}
                     onClick={() => handleForecastDaySelect(index)}
+                    className={`relative flex flex-col items-center p-1.5 rounded-lg transition-all duration-200 ${
+                      selectedForecastDay === index
+                        ? "bg-builderSync-accent text-builderSync-dark shadow-lg scale-105"
+                        : "bg-builderSync-card/50 hover:bg-builderSync-card text-builderSync-text hover:scale-105"
+                    }`}
                   >
-                    <p className="text-xs font-medium mb-1">{day.date}</p>
-                    <div className="text-xl mx-auto">
+                    {/* Day Label */}
+                    <span
+                      className={`text-[10px] font-bold mb-0.5 ${
+                        selectedForecastDay === index
+                          ? "text-builderSync-dark"
+                          : "text-builderSync-text/80"
+                      }`}
+                    >
+                      {index === 0 ? "Now" : day.date}
+                    </span>
+
+                    {/* Weather Icon */}
+                    <div className="text-2xl my-0.5">
                       {getWeatherIcon(
                         day.condition,
                         index === 0 ? weather.isDay : true
                       )}
                     </div>
-                    <div className="flex flex-col text-xs mt-1">
-                      <span className="font-medium">{day.tempMax}°</span>
-                      <span className="text-builderSync-accent/80 text-[10px]">
+
+                    {/* Temperature */}
+                    <div className="flex flex-col items-center text-[10px]">
+                      <span
+                        className={`font-bold ${
+                          selectedForecastDay === index
+                            ? "text-builderSync-dark"
+                            : "text-builderSync-text"
+                        }`}
+                      >
+                        {day.tempMax}°
+                      </span>
+                      <span
+                        className={`text-[9px] ${
+                          selectedForecastDay === index
+                            ? "text-builderSync-dark/70"
+                            : "text-builderSync-text/50"
+                        }`}
+                      >
                         {day.tempMin}°
                       </span>
                     </div>
-                  </div>
+
+                    {/* Selection Indicator */}
+                    {selectedForecastDay === index && (
+                      <div className="absolute -bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 bg-builderSync-dark rounded-full" />
+                    )}
+                  </button>
                 ))}
               </div>
             </div>
